@@ -104,7 +104,12 @@ export function parseJsonRows(rows: any[][]): Draw[] {
 
     if (dataIdx !== -1 && r[dataIdx] !== undefined) {
       const rawDate = r[dataIdx];
-      if (typeof rawDate === 'number' && window.XLSX?.SSF?.parse_date_code) {
+      if (rawDate instanceof Date && !isNaN(rawDate.getTime())) {
+        const dd = String(rawDate.getDate()).padStart(2, '0');
+        const mm = String(rawDate.getMonth() + 1).padStart(2, '0');
+        const yyyy = String(rawDate.getFullYear());
+        data = `${dd}/${mm}/${yyyy}`;
+      } else if (typeof rawDate === 'number' && window.XLSX?.SSF?.parse_date_code) {
         const parsedDate = window.XLSX.SSF.parse_date_code(rawDate);
         if (parsedDate) {
           const dd = String(parsedDate.d).padStart(2, '0');
@@ -175,6 +180,37 @@ export function parseJsonRows(rows: any[][]): Draw[] {
   // Deduplicate by concurso, sort descending by concurso (latest first)
   const map = new Map<number, Draw>();
   draws.forEach(d => map.set(d.concurso, d));
+  return Array.from(map.values()).sort((a, b) => b.concurso - a.concurso);
+}
+
+export function sanitizeDrawsArray(raw: unknown): Draw[] {
+  if (!Array.isArray(raw)) return [];
+  const map = new Map<number, Draw>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const concurso = Number(rec.concurso);
+    const dezenasRaw = Array.isArray(rec.dezenas) ? rec.dezenas : [];
+    const uniqueNums = Array.from(
+      new Set(
+        dezenasRaw
+          .map(n => Number(n))
+          .filter(n => Number.isInteger(n) && n >= 1 && n <= 60)
+      )
+    ).sort((a, b) => a - b);
+
+    if (Number.isInteger(concurso) && concurso > 0 && uniqueNums.length === 6) {
+      map.set(concurso, {
+        concurso,
+        data: typeof rec.data === 'string' && rec.data.trim() ? rec.data.trim() : '--/--/----',
+        dezenas: uniqueNums,
+        ganhadoresSena: typeof rec.ganhadoresSena === 'number' ? rec.ganhadoresSena : 0,
+        rateioSena: typeof rec.rateioSena === 'number' ? rec.rateioSena : 0,
+        rateioQuina: typeof rec.rateioQuina === 'number' ? rec.rateioQuina : 0,
+        rateioQuadra: typeof rec.rateioQuadra === 'number' ? rec.rateioQuadra : 0
+      });
+    }
+  }
   return Array.from(map.values()).sort((a, b) => b.concurso - a.concurso);
 }
 
@@ -360,6 +396,7 @@ export function generateFilteredBetsWithLogs(
   quantity: number,
   nextConcurso: number
 ): GenerationResult {
+  const safeQuantity = Math.min(4, Math.max(1, Math.floor(quantity)));
   const stats = calculateStats(existingDraws);
   const pastDezenasSets = new Set<string>(existingDraws.map(d => d.dezenas.join(',')));
 
@@ -449,7 +486,7 @@ export function generateFilteredBetsWithLogs(
   const usedNumberCounts: Record<number, number> = {};
   const pool = [...validCandidates];
 
-  while (selectedBets.length < quantity && pool.length > 0) {
+  while (selectedBets.length < safeQuantity && pool.length > 0) {
     let bestIdx = 0;
     let bestAdjustedScore = -Infinity;
 

@@ -10,11 +10,16 @@ import { Draw, GeneratedBet, WeeklyBatch, FilterLog, RefinementSummary } from '.
 import {
   generateFilteredBetsWithLogs,
   checkBatchAgainstDraws,
-  buildRefinementSummary
+  buildRefinementSummary,
+  sanitizeDrawsArray
 } from './utils/megasena';
 
 const STORAGE_DRAWS_KEY = 'megasena_v2_draws';
 const STORAGE_BATCHES_KEY = 'megasena_v2_batches';
+
+function sortDrawsDescending(list: Draw[]): Draw[] {
+  return [...list].sort((a, b) => b.concurso - a.concurso);
+}
 
 export default function App() {
   const [draws, setDraws] = useState<Draw[]>(() => {
@@ -25,7 +30,7 @@ export default function App() {
       const saved = localStorage.getItem(STORAGE_DRAWS_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
+        return sanitizeDrawsArray(parsed);
       }
     } catch {}
     return [];
@@ -71,26 +76,35 @@ export default function App() {
   }, [weeklyBatches]);
 
   const handleUpdateDraws = (newDraws: Draw[], addedCount: number) => {
-    setDraws(newDraws);
+    const sortedDraws = sortDrawsDescending(newDraws);
+    setDraws(sortedDraws);
     setLastAddedCount(addedCount);
 
-    let checkedNow = 0;
-    if (newDraws.length > 0 && weeklyBatches.length > 0) {
-      const updatedBatches = weeklyBatches.map(batch => {
-        const wasChecked = batch.conferido;
-        const { updatedBets, balancoFinanceiro } = checkBatchAgainstDraws(batch.jogos, newDraws);
+    if (sortedDraws.length > 0 && weeklyBatches.length > 0) {
+      const checkedNow = weeklyBatches.reduce((count, batch) => {
+        if (batch.conferido) return count;
+        const { updatedBets } = checkBatchAgainstDraws(batch.jogos, sortedDraws);
         const allChecked = updatedBets.length > 0 && updatedBets.every(b => b.checked);
-        if (!wasChecked && allChecked) checkedNow++;
-        return {
-          ...batch,
-          jogos: updatedBets,
-          conferido: allChecked,
-          balancoFinanceiro
-        };
-      });
-      setWeeklyBatches(updatedBatches);
+        return allChecked ? count + 1 : count;
+      }, 0);
+
+      setWeeklyBatches(prev =>
+        prev.map(batch => {
+          const { updatedBets, balancoFinanceiro } = checkBatchAgainstDraws(batch.jogos, sortedDraws);
+          const allChecked = updatedBets.length > 0 && updatedBets.every(b => b.checked);
+          return {
+            ...batch,
+            jogos: updatedBets,
+            conferido: allChecked,
+            balancoFinanceiro
+          };
+        })
+      );
+
+      setLastCheckedBatchesCount(checkedNow);
+    } else {
+      setLastCheckedBatchesCount(0);
     }
-    setLastCheckedBatchesCount(checkedNow);
   };
 
   const handleGenerate = () => {
@@ -98,7 +112,7 @@ export default function App() {
     setIsGenerating(true);
 
     setTimeout(() => {
-      const latestConcurso = draws[0].concurso;
+      const latestConcurso = Math.max(...draws.map(d => d.concurso));
       const nextConcurso = latestConcurso + 1;
       const result = generateFilteredBetsWithLogs(draws, selectedCount, nextConcurso);
 
@@ -143,7 +157,7 @@ export default function App() {
     weeklyBatches
   );
 
-  const nextConcurso = draws.length > 0 ? draws[0].concurso + 1 : null;
+  const nextConcurso = draws.length > 0 ? Math.max(...draws.map(d => d.concurso)) + 1 : null;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-emerald-500 selection:text-white">

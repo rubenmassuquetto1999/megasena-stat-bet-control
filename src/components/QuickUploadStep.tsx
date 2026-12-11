@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { FileSpreadsheet, CheckCircle2, AlertCircle, RefreshCw, ArrowRight, Flame, Clock, Award, Trash2 } from 'lucide-react';
 import { Draw, RefinementSummary } from '../types';
-import { parseXLSXFile, parseDrawsInput, mergeDraws } from '../utils/megasena';
+import { parseXLSXFile, parseDrawsInput, mergeDraws, sanitizeDrawsArray } from '../utils/megasena';
 
 interface QuickUploadStepProps {
   draws: Draw[];
@@ -36,7 +36,7 @@ export const QuickUploadStep: React.FC<QuickUploadStepProps> = ({
       if (file.name.endsWith('.json')) {
         const text = await file.text();
         const parsed = JSON.parse(text);
-        if (Array.isArray(parsed)) incoming = parsed;
+        incoming = sanitizeDrawsArray(parsed);
       } else if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
         incoming = await parseXLSXFile(file);
       } else {

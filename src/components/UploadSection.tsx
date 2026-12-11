@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { FileText, Download, Trash2, CheckCircle2, AlertCircle, FileSpreadsheet } from 'lucide-react';
 import { Draw } from '../types';
-import { parseDrawsInput, parseXLSXFile, mergeDraws } from '../utils/megasena';
+import { parseDrawsInput, parseXLSXFile, mergeDraws, sanitizeDrawsArray } from '../utils/megasena';
 
 interface UploadSectionProps {
   draws: Draw[];
@@ -32,15 +32,16 @@ export const UploadSection: React.FC<UploadSectionProps> = ({
       if (file.name.endsWith('.json')) {
         const text = await file.text();
         const parsed = JSON.parse(text);
-        if (Array.isArray(parsed)) {
-          const { merged, addedCount } = mergeDraws(draws, parsed);
+        const sanitized = sanitizeDrawsArray(parsed);
+        if (sanitized.length > 0) {
+          const { merged, addedCount } = mergeDraws(draws, sanitized);
           onUpdateDraws(merged, addedCount);
           setFeedbackMessage({
             text: `Backup JSON importado com sucesso! ${addedCount} concurso(s) novo(s), total de ${merged.length}.`,
             type: 'success'
           });
         } else {
-          setFeedbackMessage({ text: 'Formato JSON inválido. Esperado array de concursos.', type: 'error' });
+          setFeedbackMessage({ text: 'Formato JSON inválido ou sem concursos válidos.', type: 'error' });
         }
       } else if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
         const parsedDraws = await parseXLSXFile(file);
