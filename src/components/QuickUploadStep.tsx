@@ -161,10 +161,14 @@ export const QuickUploadStep: React.FC<QuickUploadStepProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800/80">
               <div className="flex items-center gap-2 text-xs font-bold text-teal-400 uppercase tracking-wider">
                 <RefreshCw className="w-4 h-4" />
-                Resumo do Refinamento Estatístico
+                Resumo do Refinamento Estatístico (100% da Base)
               </div>
               <div className="text-xs text-slate-400">
-                Base: <strong className="text-white">{refinementSummary.totalBase}</strong> concursos
+                Base completa:{' '}
+                <strong className="text-white">
+                  #{refinementSummary.primeiroConcurso?.concurso ?? 1} ao #{refinementSummary.ultimoConcurso?.concurso ?? refinementSummary.totalBase}
+                </strong>{' '}
+                ({refinementSummary.totalBase} concursos)
                 {refinementSummary.novosConcursos > 0 && (
                   <span className="ml-2 px-2 py-0.5 bg-emerald-950 text-emerald-400 border border-emerald-700/50 rounded-md font-semibold">
                     +{refinementSummary.novosConcursos} novo(s)
@@ -196,15 +200,15 @@ export const QuickUploadStep: React.FC<QuickUploadStepProps> = ({
 
               {/* Faixa de Soma & Par/Impar */}
               <div className="bg-slate-900/80 p-3 rounded-xl border border-slate-800">
-                <div className="text-slate-400 mb-1">Parâmetros Ativos (P15–P85)</div>
+                <div className="text-slate-400 mb-1">Série Completa (P15–P85)</div>
                 <div className="text-white font-bold">
                   Soma: {refinementSummary.faixaSoma.p15} a {refinementSummary.faixaSoma.p85}
                 </div>
                 <div className="text-slate-400 mt-1">
-                  Média: {refinementSummary.faixaSoma.media} (Recente 20: {refinementSummary.faixaSoma.media20})
+                  Média: {refinementSummary.faixaSoma.media} • Mediana: {refinementSummary.faixaSoma.mediana}
                 </div>
-                <div className="text-teal-400 mt-0.5 font-medium">
-                  Par/Ímpar: {refinementSummary.parImparDominante}
+                <div className="text-slate-500 mt-0.5">
+                  Amplitude: {refinementSummary.faixaSoma.min} a {refinementSummary.faixaSoma.max} • {refinementSummary.parImparDominante}
                 </div>
               </div>
 
@@ -251,6 +255,24 @@ export const QuickUploadStep: React.FC<QuickUploadStepProps> = ({
                 )}
               </div>
             </div>
+
+            {refinementSummary.weights && (
+              <div className="pt-3 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <div className="text-slate-300">
+                  <span className="text-teal-400 font-semibold">Autoajuste (Ciclo #{refinementSummary.weights.cicloAtualizacao}):</span>{' '}
+                  {refinementSummary.weights.ajusteResumo}
+                </div>
+                <div className="flex flex-wrap gap-2 text-[11px] font-mono text-slate-400 shrink-0">
+                  <span>Hist: {refinementSummary.weights.pesoFreqHistorica}</span>
+                  <span>•</span>
+                  <span>20c: {refinementSummary.weights.pesoJanela20}</span>
+                  <span>•</span>
+                  <span>50c: {refinementSummary.weights.pesoJanela50}</span>
+                  <span>•</span>
+                  <span>Atraso: {refinementSummary.weights.pesoAtraso}</span>
+                </div>
+              </div>
+            )}
           </div>
         )
       )}

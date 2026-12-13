@@ -11,6 +11,17 @@ export interface Draw {
   acumulado?: number;
 }
 
+export interface DynamicWeights {
+  pesoFreqHistorica: number;
+  pesoJanela20: number;
+  pesoJanela50: number;
+  pesoAtraso: number;
+  penalidadeSobreposicao: number;
+  rigorSoma: number;
+  ajusteResumo: string;
+  cicloAtualizacao: number;
+}
+
 export interface FilterLog {
   totalGerados: number;
   descartadosRepeticao: number;
@@ -18,7 +29,32 @@ export interface FilterLog {
   descartadosParImpar: number;
   descartadosEspacial: number;
   candidatosValidos: number;
+  poolEnviadoIA?: number;
   selecionadasFinais: number;
+  baseIntervalo?: {
+    inicio: number;
+    fim: number;
+    total: number;
+  };
+}
+
+export type GenerationSource = 'Motor + IA Gemini' | 'Motor Estatístico Local';
+
+export interface GenerationMetadata {
+  source: GenerationSource;
+  diagnostics: string[];
+  fallbackReason?: string;
+  wasAutoAdjusted?: boolean;
+  adjustmentNotice?: string;
+  modelUsed?: string;
+}
+
+export interface CandidatePoolItem {
+  index: number;
+  dezenas: number[];
+  soma: number;
+  parImpar: string;
+  score: number;
 }
 
 export interface GeneratedBet {
@@ -46,11 +82,16 @@ export interface WeeklyBatch {
   dataCriacao: string;
   conferido: boolean;
   balancoFinanceiro?: number;
+  generationSource?: GenerationSource;
+  aiDiagnostics?: string[];
 }
 
 export interface StatsSummary {
   totalConcursos: number;
   mediaSoma: number;
+  medianaSoma: number;
+  minSoma: number;
+  maxSoma: number;
   mediaSoma20: number;
   p15Soma: number;
   p85Soma: number;
@@ -60,6 +101,7 @@ export interface StatsSummary {
   atrasos: Record<number, number>;
   parImparDominante: string;
   parImparRecente20: string;
+  parImparDistribuicao: Record<string, number>;
   ultimoConcurso: Draw | null;
   primeiroConcurso: Draw | null;
 }
@@ -68,13 +110,15 @@ export interface RefinementSummary {
   timestamp: string;
   novosConcursos: number;
   totalBase: number;
+  primeiroConcurso: Draw | null;
   ultimoConcurso: Draw | null;
-  faixaSoma: { p15: number; p85: number; media: number; media20: number };
+  faixaSoma: { p15: number; p85: number; media: number; mediana: number; min: number; max: number; media20: number };
   parImparDominante: string;
   parImparRecente20: string;
   maioresAtrasos: { dezena: number; atraso: number }[];
   maisQuentes20: { dezena: number; aparicoes: number }[];
   lotesConferidosAgora: number;
+  weights: DynamicWeights;
   resumoAcertos: {
     totalJogosConferidos: number;
     sena: number;

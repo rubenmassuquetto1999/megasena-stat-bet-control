@@ -1,0 +1,225 @@
+import { GoogleGenAI, Type } from '@google/genai';
+import type { CandidatePoolItem, DynamicWeights } from '../src/types';
+import {
+  validateAndDiversifySelection,
+  isValidSixNumbersAscending,
+} from '../shared/selectionValidator';
+
+export interface GeminiRefineInput {
+  quantity: number;
+  nextConcurso: number;
+  historicalDrawsSet?: string[];
+  statsSummary: {
+    totalConcursos: number;
+    primeiroConcurso: number;
+    ultimoConcurso: number;
+    p15Soma: number;
+    p85Soma: number;
+    mediaSoma: number;
+    medianaSoma: number;
+    mediaSoma20: number;
+    parImparDominante: string;
+    parImparRecente20: string;
+    topQuentes20: { dezena: number; aparicoes: number }[];
+    topAtrasos: { dezena: number; atraso: number }[];
+  };
+  pastBetsSummary: {
+    totalJogosConferidos: number;
+    mediaAcertos: number;
+    quadras: number;
+    quinas: number;
+    senas: number;
+  };
+  weights: DynamicWeights;
+  candidates25: CandidatePoolItem[];
+}
+
+export interface GeminiRefineOutput {
+  selectedIndices: number[];
+  diagnostics: string[];
+  modelUsed: string;
+  acceptedFromAI: number;
+  autoCompletedCount: number;
+  wasAutoAdjusted: boolean;
+  adjustmentNotice?: string;
+}
+
+const PRIMARY_GEMINI_MODEL = 'gemini-2.5-flash';
+const FALLBACK_GEMINI_MODEL = 'gemini-2.5-flash-lite';
+
+function isModelUnavailableError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return (
+    msg.includes('404') ||
+    msg.includes('NOT_FOUND') ||
+    msg.includes('no longer available') ||
+    msg.includes('is not found')
+  );
+}
+
+export async function refineBetsWithGemini(
+  input: GeminiRefineInput
+): Promise<GeminiRefineOutput> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY_MISSING');
+  }
+
+  const quantity = Math.min(4, Math.max(1, Math.floor(input.quantity)));
+  if (!Array.isArray(input.candidates25) || input.candidates25.length < quantity) {
+    throw new Error('INSUFFICIENT_CANDIDATES');
+  }
+
+  const historicalSet = new Set<string>(
+    Array.isArray(input.historicalDrawsSet)
+      ? input.historicalDrawsSet.filter((k) => typeof k === 'string' && k.length > 0)
+      : []
+  );
+
+  // Pre-verify candidates in pool25 have valid 6 ascending numbers 1..60 and aren't in history
+  const validCandidatesCount = input.candidates25.filter(
+    (c) => c && isValidSixNumbersAscending(c.dezenas) && !historicalSet.has(c.dezenas.join(','))
+  ).length;
+
+  if (validCandidatesCount < quantity) {
+    throw new Error('INSUFFICIENT_VALID_CANDIDATES');
+  }
+
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+
+  const compactCandidates = input.candidates25.map((c, pos) => ({
+    index: pos,
+    dezenas: c.dezenas,
+    soma: c.soma,
+    parImpar: c.parImpar,
+    scoreLocal: c.score,
+  }));
+
+  const prompt = [
+    `Você atua como motor auxiliar de seleção e diversidade para apostas simples da Mega-Sena (Concurso alvo #${input.nextConcurso}).`,
+    `Todos os ${compactCandidates.length} candidatos abaixo já foram validados contra repetição exata no histórico (#${input.statsSummary.primeiroConcurso} ao #${input.statsSummary.ultimoConcurso}), faixa de soma P15-P85, equilíbrio par/ímpar e distribuição espacial 6x10.`,
+    `Regras obrigatórias:`,
+    `1) Selecionar EXATAMENTE ${quantity} índice(s) único(s) em [0, ${compactCandidates.length - 1}] dentre os candidatos fornecidos (campo "index").`,
+    `2) Garantir diversidade estrita entre os jogos escolhidos: quaisquer dois jogos do lote podem compartilhar no máximo 2 dezenas em comum.`,
+    `3) Retornar até 3 pontos curtos e objetivos em português no campo "diagnostics" explicando os critérios priorizados nesta rodada (sem prometer acertos).`,
+    ``,
+    `Resumo Estatístico da Base Completa:`,
+    JSON.stringify(input.statsSummary),
+    `Desempenho Histórico dos Lotes Anteriores:`,
+    JSON.stringify(input.pastBetsSummary),
+    `Pesos Calibrados do Ciclo:`,
+    JSON.stringify({
+      pesoFreqHistorica: input.weights?.pesoFreqHistorica ?? 3.5,
+      pesoJanela20: input.weights?.pesoJanela20 ?? 3.5,
+      pesoJanela50: input.weights?.pesoJanela50 ?? 2.2,
+      pesoAtraso: input.weights?.pesoAtraso ?? 3.5,
+      penalidadeSobreposicao: input.weights?.penalidadeSobreposicao ?? 14,
+      rigorSoma: input.weights?.rigorSoma ?? 1.0,
+    }),
+    `Pool Pré-Filtrado (${compactCandidates.length} candidatos):`,
+    JSON.stringify(compactCandidates),
+  ].join('\n');
+
+  const createRequestConfig = () => ({
+    abortSignal: AbortSignal.timeout(7000),
+    temperature: 0.25,
+    responseMimeType: 'application/json',
+    responseSchema: {
+      type: Type.OBJECT,
+      properties: {
+        selectedIndices: {
+          type: Type.ARRAY,
+          items: { type: Type.INTEGER },
+          description: `Exatamente ${quantity} índices inteiros únicos em [0, ${compactCandidates.length - 1}] com no máximo 2 dezenas em comum entre quaisquer dois jogos.`,
+        },
+        diagnostics: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: 'Máximo de 3 frases curtas explicando os critérios estatísticos aplicados.',
+        },
+      },
+      required: ['selectedIndices', 'diagnostics'],
+    },
+  });
+
+  let modelUsed = PRIMARY_GEMINI_MODEL;
+  let response;
+
+  try {
+    response = await ai.models.generateContent({
+      model: PRIMARY_GEMINI_MODEL,
+      contents: prompt,
+      config: createRequestConfig(),
+    });
+  } catch (err) {
+    if (isModelUnavailableError(err)) {
+      modelUsed = FALLBACK_GEMINI_MODEL;
+      response = await ai.models.generateContent({
+        model: FALLBACK_GEMINI_MODEL,
+        contents: prompt,
+        config: createRequestConfig(),
+      });
+    } else {
+      throw err;
+    }
+  }
+
+  const rawText = response.text;
+  if (!rawText) {
+    throw new Error('EMPTY_GEMINI_RESPONSE');
+  }
+
+  let parsed: { selectedIndices?: unknown; diagnostics?: unknown };
+  try {
+    parsed = JSON.parse(rawText) as {
+      selectedIndices?: unknown;
+      diagnostics?: unknown;
+    };
+  } catch {
+    throw new Error('MALFORMED_GEMINI_JSON');
+  }
+
+  const validation = validateAndDiversifySelection({
+    rawCandidateIndices: parsed.selectedIndices,
+    pool25: input.candidates25,
+    quantity,
+    historicalDrawsSet: historicalSet,
+    penalidadeSobreposicao: input.weights?.penalidadeSobreposicao ?? 14,
+    maxCommonNumbers: 2,
+  });
+
+  if (validation.selectedCandidates.length !== quantity) {
+    throw new Error('INVALID_SELECTED_INDICES');
+  }
+
+  const diagnostics = Array.isArray(parsed.diagnostics)
+    ? parsed.diagnostics
+        .map((d) => String(d || '').trim())
+        .filter(Boolean)
+        .slice(0, 3)
+    : [];
+
+  return {
+    selectedIndices: validation.selectedIndices,
+    diagnostics:
+      diagnostics.length > 0
+        ? diagnostics
+        : [
+            `Seleção refinada sobre pool de ${compactCandidates.length} combinações pré-filtradas.`,
+            `Equilíbrio entre janela recente (20/50) e frequência histórica completa.`,
+            `Diversidade validada (máximo de 2 dezenas em comum entre os ${quantity} jogos).`,
+          ],
+    modelUsed,
+    acceptedFromAI: validation.acceptedFromAI,
+    autoCompletedCount: validation.autoCompletedCount,
+    wasAutoAdjusted: validation.usedFallbackOrAdjustment,
+    adjustmentNotice: validation.adjustmentNotice,
+  };
+}

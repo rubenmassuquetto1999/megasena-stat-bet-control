@@ -1,15 +1,20 @@
 import React, { useState } from 'react';
-import { Sparkles, Copy, Check, Eye, ChevronDown, ChevronUp, Layers, Filter } from 'lucide-react';
-import { GeneratedBet, FilterLog } from '../types';
+import { Sparkles, Copy, Check, Eye, ChevronDown, ChevronUp, Layers, Filter, Cpu } from 'lucide-react';
+import { GeneratedBet, FilterLog, GenerationMetadata } from '../types';
 import { Volante } from './Volante';
 
 interface GeneratorSectionProps {
   bets: GeneratedBet[];
   selectedCount: number;
   filterLog: FilterLog | null;
+  generationMeta: GenerationMetadata | null;
 }
 
-export const GeneratorSection: React.FC<GeneratorSectionProps> = ({ bets, filterLog }) => {
+export const GeneratorSection: React.FC<GeneratorSectionProps> = ({
+  bets,
+  filterLog,
+  generationMeta
+}) => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedAll, setCopiedAll] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -33,6 +38,8 @@ export const GeneratorSection: React.FC<GeneratorSectionProps> = ({ bets, filter
     setTimeout(() => setCopiedAll(false), 2000);
   };
 
+  const isGeminiMode = generationMeta?.source === 'Motor + IA Gemini';
+
   return (
     <div className="space-y-6">
       {/* Filter Log Transparent Panel */}
@@ -41,10 +48,31 @@ export const GeneratorSection: React.FC<GeneratorSectionProps> = ({ bets, filter
           <div className="text-xs font-bold uppercase tracking-wider text-emerald-400 mb-1">
             Passo 3 — Filtragem Combinatória e Geração
           </div>
-          <h3 className="text-md font-bold text-white flex items-center gap-2 mb-4">
-            <Filter className="w-5 h-5 text-teal-400" />
-            Pipeline de Descarte e Pontuação ({filterLog.totalGerados.toLocaleString('pt-BR')} combinações avaliadas)
-          </h3>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+            <h3 className="text-md font-bold text-white flex items-center gap-2">
+              <Filter className="w-5 h-5 text-teal-400" />
+              Pipeline de Descarte e Pontuação ({filterLog.totalGerados.toLocaleString('pt-BR')} combinações avaliadas)
+            </h3>
+            <div className="flex flex-wrap items-center gap-2">
+              {filterLog.baseIntervalo && filterLog.baseIntervalo.total > 0 && (
+                <span className="text-xs px-3 py-1 bg-slate-950 border border-slate-800 rounded-lg text-emerald-400 font-semibold">
+                  Base completa: #{filterLog.baseIntervalo.inicio} ao #{filterLog.baseIntervalo.fim} ({filterLog.baseIntervalo.total} concursos)
+                </span>
+              )}
+              {generationMeta && (
+                <span
+                  className={`text-xs px-3 py-1 rounded-lg font-bold border flex items-center gap-1.5 ${
+                    isGeminiMode
+                      ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300'
+                      : 'bg-slate-950 border-amber-500/40 text-amber-300'
+                  }`}
+                >
+                  {isGeminiMode ? <Sparkles className="w-3.5 h-3.5" /> : <Cpu className="w-3.5 h-3.5" />}
+                  {generationMeta.source}
+                </span>
+              )}
+            </div>
+          </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
             <div className="bg-slate-950 p-3 rounded-xl border border-slate-800">
               <div className="text-xs text-slate-400">Avaliadas</div>
@@ -67,8 +95,11 @@ export const GeneratorSection: React.FC<GeneratorSectionProps> = ({ bets, filter
               <div className="text-lg font-bold text-rose-400">-{filterLog.descartadosEspacial.toLocaleString('pt-BR')}</div>
             </div>
             <div className="bg-slate-950 p-3 rounded-xl border border-slate-800">
-              <div className="text-xs text-teal-400">Passaram Filtros</div>
-              <div className="text-lg font-bold text-teal-300">{filterLog.candidatosValidos.toLocaleString('pt-BR')}</div>
+              <div className="text-xs text-teal-400">Pool Pré-Filtrado</div>
+              <div className="text-lg font-bold text-teal-300">
+                {filterLog.poolEnviadoIA ?? 25}{' '}
+                <span className="text-[11px] text-slate-500 font-normal">/ {filterLog.candidatosValidos.toLocaleString('pt-BR')}</span>
+              </div>
             </div>
             <div className="bg-emerald-950/40 p-3 rounded-xl border border-emerald-500/50">
               <div className="text-xs text-emerald-400 font-semibold">Selecionados (Score)</div>
@@ -90,10 +121,23 @@ export const GeneratorSection: React.FC<GeneratorSectionProps> = ({ bets, filter
         <div className="space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900/90 backdrop-blur-xl border border-slate-800/80 rounded-2xl p-5 shadow-2xl">
             <div>
-              <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-amber-400" />
-                Jogos Selecionados para a Semana ({bets.length} {bets.length === 1 ? 'jogo' : 'jogos'})
-              </h2>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                  <Sparkles className="w-5 h-5 text-amber-400" />
+                  Jogos Selecionados para a Semana ({bets.length} {bets.length === 1 ? 'jogo' : 'jogos'})
+                </h2>
+                {generationMeta && (
+                  <span
+                    className={`text-[11px] px-2.5 py-0.5 rounded-md font-bold border ${
+                      isGeminiMode
+                        ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300'
+                        : 'bg-slate-950 border-amber-500/40 text-amber-300'
+                    }`}
+                  >
+                    {generationMeta.source}
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-slate-400 mt-1">
                 Salvos automaticamente para conferência no Concurso <span className="text-emerald-400 font-bold">#{bets[0]?.concursoEsperado}</span>
               </p>
@@ -108,6 +152,32 @@ export const GeneratorSection: React.FC<GeneratorSectionProps> = ({ bets, filter
               {copiedAll ? 'Copiados!' : 'Copiar Todos os Jogos'}
             </button>
           </div>
+
+          {/* Concise Round Diagnostic (max 3 bullets) */}
+          {generationMeta && generationMeta.diagnostics.length > 0 && (
+            <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-teal-400">
+                  Diagnóstico da Rodada ({generationMeta.source})
+                </div>
+                {generationMeta.wasAutoAdjusted && (
+                  <span className="text-[11px] px-2 py-0.5 rounded bg-amber-950/60 border border-amber-500/40 text-amber-300 font-semibold">
+                    Ajuste Automático Aplicado
+                  </span>
+                )}
+              </div>
+              {generationMeta.adjustmentNotice && (
+                <div className="text-xs text-amber-300/90 bg-amber-950/30 border border-amber-500/20 rounded-lg px-3 py-1.5">
+                  {generationMeta.adjustmentNotice}
+                </div>
+              )}
+              <ul className="space-y-1 text-xs text-slate-300 list-disc list-inside">
+                {generationMeta.diagnostics.slice(0, 3).map((item, idx) => (
+                  <li key={idx}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {/* Simple Copyable Text List */}
           <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 font-mono text-xs text-slate-300 space-y-1.5">

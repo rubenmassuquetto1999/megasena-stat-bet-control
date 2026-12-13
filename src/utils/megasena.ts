@@ -1,9 +1,57 @@
-import { Draw, GeneratedBet, StatsSummary, FilterLog, WeeklyBatch, RefinementSummary } from '../types';
+import {
+  Draw,
+  GeneratedBet,
+  StatsSummary,
+  FilterLog,
+  WeeklyBatch,
+  RefinementSummary,
+  DynamicWeights,
+  CandidatePoolItem,
+  GenerationMetadata
+} from '../types';
+import { validateAndDiversifySelection } from '../../shared/selectionValidator';
 
 declare global {
   interface Window {
     XLSX: any;
   }
+}
+
+export const DEFAULT_WEIGHTS: DynamicWeights = {
+  pesoFreqHistorica: 3.5,
+  pesoJanela20: 3.5,
+  pesoJanela50: 2.0,
+  pesoAtraso: 3.5,
+  penalidadeSobreposicao: 14,
+  rigorSoma: 1.0,
+  ajusteResumo: 'Calibração inicial equilibrada entre série completa (#1 ao último), janela 20/50 e atraso.',
+  cicloAtualizacao: 0
+};
+
+interface CachedAnalysisSnapshot {
+  fingerprint: string;
+  stats: StatsSummary;
+  pastDezenasSets: Set<string>;
+}
+
+let cachedSnapshot: CachedAnalysisSnapshot | null = null;
+
+function buildDrawsFingerprint(draws: Draw[]): string {
+  if (draws.length === 0) return 'empty';
+  let minC = Infinity;
+  let maxC = -Infinity;
+  let checksum = 0;
+  for (let i = 0; i < draws.length; i++) {
+    const d = draws[i];
+    if (d.concurso < minC) minC = d.concurso;
+    if (d.concurso > maxC) maxC = d.concurso;
+    checksum += d.concurso + (d.dezenas[0] || 0) + (d.dezenas[5] || 0);
+  }
+  return `${draws.length}:${minC}:${maxC}:${checksum}`;
+}
+
+export function invalidateAnalysisCache(): void {
+  cachedSnapshot = null;
 }
 
 function parseCurrencyBR(val: any): number {
@@ -234,12 +282,26 @@ export function mergeDraws(existing: Draw[], incoming: Draw[]): { merged: Draw[]
   return { merged, addedCount };
 }
 
-export function calculateStats(draws: Draw[]): StatsSummary {
+export function getCachedAnalysisSnapshot(draws: Draw[]): {
+  stats: StatsSummary;
+  pastDezenasSets: Set<string>;
+} {
+  const fingerprint = buildDrawsFingerprint(draws);
+  if (cachedSnapshot && cachedSnapshot.fingerprint === fingerprint) {
+    return {
+      stats: cachedSnapshot.stats,
+      pastDezenasSets: cachedSnapshot.pastDezenasSets
+    };
+  }
+
   const totalConcursos = draws.length;
   if (totalConcursos === 0) {
-    return {
+    const emptyStats: StatsSummary = {
       totalConcursos: 0,
       mediaSoma: 0,
+      medianaSoma: 0,
+      minSoma: 0,
+      maxSoma: 0,
       mediaSoma20: 0,
       p15Soma: 0,
       p85Soma: 0,
@@ -249,24 +311,29 @@ export function calculateStats(draws: Draw[]): StatsSummary {
       atrasos: {},
       parImparDominante: '--',
       parImparRecente20: '--',
+      parImparDistribuicao: { '3P / 3I': 0, '4P / 2I': 0, '2P / 4I': 0, Outros: 0 },
       ultimoConcurso: null,
       primeiroConcurso: null
     };
+    const emptySet = new Set<string>();
+    cachedSnapshot = { fingerprint, stats: emptyStats, pastDezenasSets: emptySet };
+    return { stats: emptyStats, pastDezenasSets: emptySet };
   }
 
-  // Ensure draws are sorted descending (index 0 = newest)
-  const sortedDraws = [...draws].sort((a, b) => b.concurso - a.concurso);
+  // Sort chronologically from #1 up to latest concurso and sweep 100% of draws
+  const sortedAsc = [...draws].sort((a, b) => a.concurso - b.concurso);
+  const pastDezenasSets = new Set<string>();
 
   const frequencias: Record<number, number> = {};
   const freq20: Record<number, number> = {};
   const freq50: Record<number, number> = {};
-  const lastSeen: Record<number, number> = {};
+  const lastSeenIdx: Record<number, number> = {};
 
   for (let i = 1; i <= 60; i++) {
     frequencias[i] = 0;
     freq20[i] = 0;
     freq50[i] = 0;
-    lastSeen[i] = totalConcursos;
+    lastSeenIdx[i] = -1;
   }
 
   const somas: number[] = [];
@@ -274,22 +341,27 @@ export function calculateStats(draws: Draw[]): StatsSummary {
   const parImparCounts: Record<string, number> = { '3P / 3I': 0, '4P / 2I': 0, '2P / 4I': 0, Outros: 0 };
   const parImparCounts20: Record<string, number> = { '3P / 3I': 0, '4P / 2I': 0, '2P / 4I': 0, Outros: 0 };
 
-  sortedDraws.forEach((draw, index) => {
+  const start20 = Math.max(0, totalConcursos - 20);
+  const start50 = Math.max(0, totalConcursos - 50);
+
+  sortedAsc.forEach((draw, index) => {
+    pastDezenasSets.add(draw.dezenas.join(','));
     let soma = 0;
     let pares = 0;
+    const isRecent20 = index >= start20;
+    const isRecent50 = index >= start50;
+
     draw.dezenas.forEach(n => {
       frequencias[n] = (frequencias[n] || 0) + 1;
-      if (index < 20) freq20[n] = (freq20[n] || 0) + 1;
-      if (index < 50) freq50[n] = (freq50[n] || 0) + 1;
-      if (lastSeen[n] === totalConcursos) {
-        lastSeen[n] = index;
-      }
+      if (isRecent20) freq20[n] = (freq20[n] || 0) + 1;
+      if (isRecent50) freq50[n] = (freq50[n] || 0) + 1;
+      lastSeenIdx[n] = index;
       soma += n;
       if (n % 2 === 0) pares++;
     });
 
     somas.push(soma);
-    if (index < 20) somas20.push(soma);
+    if (isRecent20) somas20.push(soma);
 
     const piKey = `${pares}P / ${6 - pares}I`;
     if (parImparCounts[piKey] !== undefined) {
@@ -298,7 +370,7 @@ export function calculateStats(draws: Draw[]): StatsSummary {
       parImparCounts.Outros++;
     }
 
-    if (index < 20) {
+    if (isRecent20) {
       if (parImparCounts20[piKey] !== undefined) {
         parImparCounts20[piKey]++;
       } else {
@@ -309,6 +381,14 @@ export function calculateStats(draws: Draw[]): StatsSummary {
 
   const sortedSomas = [...somas].sort((a, b) => a - b);
   const mediaSoma = Math.round(somas.reduce((a, b) => a + b, 0) / somas.length);
+  const mid = Math.floor(sortedSomas.length / 2);
+  const medianaSoma =
+    sortedSomas.length % 2 !== 0
+      ? sortedSomas[mid]
+      : Math.round((sortedSomas[mid - 1] + sortedSomas[mid]) / 2);
+  const minSoma = sortedSomas[0];
+  const maxSoma = sortedSomas[sortedSomas.length - 1];
+
   const mediaSoma20 = somas20.length > 0 ? Math.round(somas20.reduce((a, b) => a + b, 0) / somas20.length) : mediaSoma;
 
   const p15Index = Math.floor(sortedSomas.length * 0.15);
@@ -324,7 +404,7 @@ export function calculateStats(draws: Draw[]): StatsSummary {
 
   const atrasos: Record<number, number> = {};
   for (let i = 1; i <= 60; i++) {
-    atrasos[i] = lastSeen[i];
+    atrasos[i] = lastSeenIdx[i] === -1 ? totalConcursos : totalConcursos - 1 - lastSeenIdx[i];
   }
 
   const getDominant = (counts: Record<string, number>) => {
@@ -339,9 +419,12 @@ export function calculateStats(draws: Draw[]): StatsSummary {
     return best;
   };
 
-  return {
+  const stats: StatsSummary = {
     totalConcursos,
     mediaSoma,
+    medianaSoma,
+    minSoma,
+    maxSoma,
     mediaSoma20,
     p15Soma,
     p85Soma,
@@ -351,8 +434,91 @@ export function calculateStats(draws: Draw[]): StatsSummary {
     atrasos,
     parImparDominante: getDominant(parImparCounts),
     parImparRecente20: getDominant(parImparCounts20),
-    ultimoConcurso: sortedDraws[0],
-    primeiroConcurso: sortedDraws[sortedDraws.length - 1]
+    parImparDistribuicao: parImparCounts,
+    ultimoConcurso: sortedAsc[sortedAsc.length - 1],
+    primeiroConcurso: sortedAsc[0]
+  };
+
+  cachedSnapshot = { fingerprint, stats, pastDezenasSets };
+  return { stats, pastDezenasSets };
+}
+
+export function calculateStats(draws: Draw[]): StatsSummary {
+  return getCachedAnalysisSnapshot(draws).stats;
+}
+
+export function computeAutoAdjustedWeights(
+  draws: Draw[],
+  batches: WeeklyBatch[],
+  previousWeights?: DynamicWeights
+): DynamicWeights {
+  if (draws.length === 0) return { ...DEFAULT_WEIGHTS };
+
+  const stats = calculateStats(draws);
+  const sumDrift = Math.abs(stats.mediaSoma20 - stats.mediaSoma);
+
+  let checkedCount = 0;
+  let totalHits = 0;
+  let hitsAtLeast3 = 0;
+  let quadraOuMais = 0;
+
+  batches.forEach(b => {
+    b.jogos.forEach(j => {
+      if (j.checked && typeof j.acertos === 'number') {
+        checkedCount++;
+        totalHits += j.acertos;
+        if (j.acertos >= 3) hitsAtLeast3++;
+        if (j.acertos >= 4) quadraOuMais++;
+      }
+    });
+  });
+
+  const avgHits = checkedCount > 0 ? totalHits / checkedCount : 0;
+  const cicloAtualizacao = (previousWeights?.cicloAtualizacao ?? 0) + 1;
+
+  // Base balanced weights
+  let pesoFreqHistorica = 3.5;
+  let pesoJanela20 = 3.5;
+  let pesoJanela50 = 2.2;
+  let pesoAtraso = 3.5;
+  let penalidadeSobreposicao = 14;
+  let rigorSoma = 1.0;
+
+  const reasons: string[] = [];
+
+  if (sumDrift >= 12) {
+    pesoJanela20 += 0.8;
+    pesoJanela50 += 0.4;
+    rigorSoma = 1.15;
+    reasons.push(`Desvio recente de soma (${stats.mediaSoma20} vs média ${stats.mediaSoma}): janela 20/50 reforçada`);
+  } else {
+    pesoFreqHistorica += 0.6;
+    reasons.push(`Série estável (#${stats.primeiroConcurso?.concurso ?? 1}–#${stats.ultimoConcurso?.concurso ?? draws.length}): peso histórico consolidado`);
+  }
+
+  if (checkedCount >= 3) {
+    if (avgHits < 1.2 && quadraOuMais === 0) {
+      pesoAtraso += 0.9;
+      penalidadeSobreposicao = 17;
+      reasons.push(`Média de ${avgHits.toFixed(1)} acerto(s) nos lotes anteriores: maior tensão de atraso e dispersão entre jogos`);
+    } else if (hitsAtLeast3 > 0 || quadraOuMais > 0) {
+      pesoJanela20 += 0.5;
+      penalidadeSobreposicao = 13;
+      reasons.push(`Bom aproveitamento recente (${hitsAtLeast3} jogo(s) com ≥3 acertos): calibração mantida`);
+    }
+  } else {
+    reasons.push('Aguardando mais lotes conferidos para ajuste fino de acertos');
+  }
+
+  return {
+    pesoFreqHistorica: Number(pesoFreqHistorica.toFixed(2)),
+    pesoJanela20: Number(pesoJanela20.toFixed(2)),
+    pesoJanela50: Number(pesoJanela50.toFixed(2)),
+    pesoAtraso: Number(pesoAtraso.toFixed(2)),
+    penalidadeSobreposicao,
+    rigorSoma,
+    ajusteResumo: reasons.slice(0, 2).join(' • '),
+    cicloAtualizacao
   };
 }
 
@@ -386,19 +552,20 @@ function passesSpatialFilter(dezenas: number[]): boolean {
   return true;
 }
 
-export interface GenerationResult {
-  bets: GeneratedBet[];
+export interface CandidatePoolResult {
+  pool25: CandidatePoolItem[];
   filterLog: FilterLog;
+  stats: StatsSummary;
+  weights: DynamicWeights;
 }
 
-export function generateFilteredBetsWithLogs(
+export function prepareCandidatePool25(
   existingDraws: Draw[],
   quantity: number,
-  nextConcurso: number
-): GenerationResult {
+  weights: DynamicWeights = DEFAULT_WEIGHTS
+): CandidatePoolResult {
   const safeQuantity = Math.min(4, Math.max(1, Math.floor(quantity)));
-  const stats = calculateStats(existingDraws);
-  const pastDezenasSets = new Set<string>(existingDraws.map(d => d.dezenas.join(',')));
+  const { stats, pastDezenasSets } = getCachedAnalysisSnapshot(existingDraws);
 
   const candidateTarget = 12000;
   let totalGerados = 0;
@@ -420,6 +587,7 @@ export function generateFilteredBetsWithLogs(
   // Normalization references for balanced scoring
   const maxFreqAll = Math.max(1, ...Object.values(stats.frequencias));
   const maxFreq20 = Math.max(1, ...Object.values(stats.freq20));
+  const maxFreq50 = Math.max(1, ...Object.values(stats.freq50));
   const maxDelay = Math.max(1, ...Object.values(stats.atrasos));
 
   for (let i = 0; i < candidateTarget; i++) {
@@ -454,18 +622,23 @@ export function generateFilteredBetsWithLogs(
       continue;
     }
 
-    // Weighted Score: Historical Freq + Recent 20 Window + Delay Tension + Center Sum Fit
+    // Weighted Score using calibrated cycle weights
     let scoreAcc = 0;
     sorted.forEach(n => {
       const normFreqAll = (stats.frequencias[n] || 0) / maxFreqAll;
       const normFreq20 = (stats.freq20[n] || 0) / maxFreq20;
+      const normFreq50 = (stats.freq50[n] || 0) / maxFreq50;
       const normDelay = Math.min((stats.atrasos[n] || 0) / maxDelay, 1);
-      scoreAcc += normFreqAll * 4.5 + normFreq20 * 4.0 + normDelay * 4.0;
+      scoreAcc +=
+        normFreqAll * weights.pesoFreqHistorica +
+        normFreq20 * weights.pesoJanela20 +
+        normFreq50 * weights.pesoJanela50 +
+        normDelay * weights.pesoAtraso;
     });
 
     // Bonus for proximity to historical/recent sum center and dominant even/odd
     const sumDist = Math.abs(soma - stats.mediaSoma);
-    const sumFitBonus = Math.max(0, 12 - sumDist * 0.25);
+    const sumFitBonus = Math.max(0, 12 * weights.rigorSoma - sumDist * 0.25);
     const piBonus = piKey === stats.parImparDominante ? 6 : piKey === '3P / 3I' ? 4 : 2;
 
     const rawScore = Math.min(99, Math.max(55, Math.round(scoreAcc + sumFitBonus + piBonus)));
@@ -481,44 +654,40 @@ export function generateFilteredBetsWithLogs(
   // Sort candidates descending by score
   validCandidates.sort((a, b) => b.rawScore - a.rawScore);
 
-  // Greedy selection with inter-game diversity penalty to avoid repeating numbers across the batch
-  const selectedBets: GeneratedBet[] = [];
-  const usedNumberCounts: Record<number, number> = {};
-  const pool = [...validCandidates];
+  // Build diverse top 25 candidate pool for AI or local selection
+  const pool25: CandidatePoolItem[] = [];
+  const usedInPool: Record<number, number> = {};
+  const working = [...validCandidates];
 
-  while (selectedBets.length < safeQuantity && pool.length > 0) {
+  while (pool25.length < 25 && working.length > 0) {
     let bestIdx = 0;
-    let bestAdjustedScore = -Infinity;
+    let bestPoolScore = -Infinity;
+    const limit = Math.min(working.length, 250);
 
-    // Inspect top 250 scored candidates for fast diverse selection
-    const searchLimit = Math.min(pool.length, 250);
-    for (let j = 0; j < searchLimit; j++) {
-      const cand = pool[j];
-      let overlapPenalty = 0;
+    for (let j = 0; j < limit; j++) {
+      const cand = working[j];
+      let overlap = 0;
       cand.dezenas.forEach(n => {
-        overlapPenalty += (usedNumberCounts[n] || 0) * 14;
+        overlap += (usedInPool[n] || 0) * 3;
       });
-      const adjusted = cand.rawScore - overlapPenalty;
-      if (adjusted > bestAdjustedScore) {
-        bestAdjustedScore = adjusted;
+      const adjusted = cand.rawScore - overlap;
+      if (adjusted > bestPoolScore) {
+        bestPoolScore = adjusted;
         bestIdx = j;
       }
     }
 
-    const chosen = pool.splice(bestIdx, 1)[0];
-    chosen.dezenas.forEach(n => {
-      usedNumberCounts[n] = (usedNumberCounts[n] || 0) + 1;
+    const picked = working.splice(bestIdx, 1)[0];
+    picked.dezenas.forEach(n => {
+      usedInPool[n] = (usedInPool[n] || 0) + 1;
     });
 
-    selectedBets.push({
-      id: Math.random().toString(36).substring(2, 9),
-      concursoEsperado: nextConcurso,
-      dataGeracao: new Date().toLocaleDateString('pt-BR'),
-      dezenas: chosen.dezenas,
-      score: chosen.rawScore,
-      soma: chosen.soma,
-      parImpar: chosen.parImpar,
-      checked: false
+    pool25.push({
+      index: pool25.length,
+      dezenas: picked.dezenas,
+      soma: picked.soma,
+      parImpar: picked.parImpar,
+      score: picked.rawScore
     });
   }
 
@@ -529,10 +698,103 @@ export function generateFilteredBetsWithLogs(
     descartadosParImpar,
     descartadosEspacial,
     candidatosValidos: validCandidates.length,
-    selecionadasFinais: selectedBets.length
+    poolEnviadoIA: pool25.length,
+    selecionadasFinais: Math.min(safeQuantity, pool25.length),
+    baseIntervalo: {
+      inicio: stats.primeiroConcurso?.concurso ?? 0,
+      fim: stats.ultimoConcurso?.concurso ?? 0,
+      total: stats.totalConcursos
+    }
   };
 
-  return { bets: selectedBets, filterLog };
+  return { pool25, filterLog, stats, weights };
+}
+
+export function buildBetsFromSelectedIndices(
+  pool25: CandidatePoolItem[],
+  selectedIndices: number[],
+  nextConcurso: number
+): GeneratedBet[] {
+  const byIndex = new Map<number, CandidatePoolItem>();
+  pool25.forEach((item, pos) => {
+    byIndex.set(pos, item);
+  });
+
+  const chosen: GeneratedBet[] = [];
+  const today = new Date().toLocaleDateString('pt-BR');
+
+  selectedIndices.forEach(idx => {
+    const cand = byIndex.get(idx) ?? pool25.find(item => item.index === idx);
+    if (!cand) return;
+    chosen.push({
+      id: Math.random().toString(36).substring(2, 9),
+      concursoEsperado: nextConcurso,
+      dataGeracao: today,
+      dezenas: [...cand.dezenas],
+      score: cand.score,
+      soma: cand.soma,
+      parImpar: cand.parImpar,
+      checked: false
+    });
+  });
+
+  return chosen;
+}
+
+export function selectLocalBestFromPool(
+  pool25: CandidatePoolItem[],
+  quantity: number,
+  nextConcurso: number,
+  weights: DynamicWeights,
+  stats: StatsSummary,
+  fallbackReason?: string,
+  historicalDrawsSet: Set<string> = new Set<string>()
+): { bets: GeneratedBet[]; metadata: GenerationMetadata } {
+  const safeQuantity = Math.min(4, Math.max(1, Math.floor(quantity)));
+  const validated = validateAndDiversifySelection({
+    rawCandidateIndices: [],
+    pool25,
+    quantity: safeQuantity,
+    historicalDrawsSet,
+    penalidadeSobreposicao: weights.penalidadeSobreposicao,
+    maxCommonNumbers: 2
+  });
+
+  const bets = buildBetsFromSelectedIndices(pool25, validated.selectedIndices, nextConcurso);
+  const diagnostics = [
+    `Faixa dinâmica P15–P85 (${stats.p15Soma} a ${stats.p85Soma}) aplicada sobre ${stats.totalConcursos} concurso(s).`,
+    `Equilíbrio Par/Ímpar dominante (${stats.parImparDominante}) e trava de diversidade (máx. 2 dezenas em comum entre jogos).`,
+    `Penalidade ${weights.penalidadeSobreposicao} por dezena repetida aplicada entre os ${bets.length} jogo(s) da rodada.`
+  ];
+
+  return {
+    bets,
+    metadata: {
+      source: 'Motor Estatístico Local',
+      diagnostics,
+      fallbackReason,
+      wasAutoAdjusted: Boolean(fallbackReason),
+      adjustmentNotice: fallbackReason
+    }
+  };
+}
+
+export interface GenerationResult {
+  bets: GeneratedBet[];
+  filterLog: FilterLog;
+  metadata: GenerationMetadata;
+}
+
+export function generateFilteredBetsWithLogs(
+  existingDraws: Draw[],
+  quantity: number,
+  nextConcurso: number,
+  weights: DynamicWeights = DEFAULT_WEIGHTS
+): GenerationResult {
+  const { pool25, filterLog, stats } = prepareCandidatePool25(existingDraws, quantity, weights);
+  const { bets, metadata } = selectLocalBestFromPool(pool25, quantity, nextConcurso, weights, stats);
+  filterLog.selecionadasFinais = bets.length;
+  return { bets, filterLog, metadata };
 }
 
 function pickRandomCombination(): number[] {
@@ -612,7 +874,8 @@ export function buildRefinementSummary(
   draws: Draw[],
   novosConcursos: number,
   lotesConferidosAgora: number,
-  batches: WeeklyBatch[]
+  batches: WeeklyBatch[],
+  weights: DynamicWeights = DEFAULT_WEIGHTS
 ): RefinementSummary | null {
   if (draws.length === 0) return null;
   const stats = calculateStats(draws);
@@ -651,11 +914,15 @@ export function buildRefinementSummary(
     timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
     novosConcursos,
     totalBase: stats.totalConcursos,
+    primeiroConcurso: stats.primeiroConcurso,
     ultimoConcurso: stats.ultimoConcurso,
     faixaSoma: {
       p15: stats.p15Soma,
       p85: stats.p85Soma,
       media: stats.mediaSoma,
+      mediana: stats.medianaSoma,
+      min: stats.minSoma,
+      max: stats.maxSoma,
       media20: stats.mediaSoma20
     },
     parImparDominante: stats.parImparDominante,
@@ -663,6 +930,7 @@ export function buildRefinementSummary(
     maioresAtrasos,
     maisQuentes20,
     lotesConferidosAgora,
+    weights,
     resumoAcertos: {
       totalJogosConferidos,
       sena,
