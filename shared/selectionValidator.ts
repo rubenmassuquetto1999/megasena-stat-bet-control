@@ -1,4 +1,4 @@
-import type { CandidatePoolItem } from '../src/types';
+import type { CandidatePoolItem } from '../src/types.ts';
 
 export interface SelectionRejectionStats {
   invalidOrOutOfRange: number;

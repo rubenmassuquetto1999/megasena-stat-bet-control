@@ -1,9 +1,9 @@
 import { GoogleGenAI, Type } from '@google/genai';
-import type { CandidatePoolItem, DynamicWeights } from '../src/types';
+import type { CandidatePoolItem, DynamicWeights } from '../src/types.ts';
 import {
   validateAndDiversifySelection,
   isValidSixNumbersAscending,
-} from '../shared/selectionValidator';
+} from '../shared/selectionValidator.ts';
 
 export interface GeminiRefineInput {
   quantity: number;

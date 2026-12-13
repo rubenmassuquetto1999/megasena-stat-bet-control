@@ -1,18 +1,22 @@
 import 'dotenv/config';
 import express, { type Request, type Response, type NextFunction } from 'express';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createServer as createViteServer } from 'vite';
 import { initializeApp, getApps, getApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import firebaseConfig from './firebase-applet-config.json';
-import { refineBetsWithGemini, GeminiRefineInput } from './services/geminiAnalyzer';
-import { validateAndDiversifySelection } from './shared/selectionValidator';
+import { refineBetsWithGemini, type GeminiRefineInput } from './services/geminiAnalyzer.ts';
+import { validateAndDiversifySelection } from './shared/selectionValidator.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const ALLOWED_EMAIL = (process.env.ALLOWED_USER_EMAIL || 'rubenmassuquetto1999@gmail.com').trim();
+
+const firebaseConfigPath = path.resolve(__dirname, 'firebase-applet-config.json');
+const firebaseConfig = JSON.parse(fs.readFileSync(firebaseConfigPath, 'utf8')) as {
+  projectId?: string;
+};
 
 if (!firebaseConfig?.projectId || firebaseConfig.projectId === 'remixed-project-id') {
   throw new Error('Firebase não provisionado corretamente em firebase-applet-config.json.');
@@ -158,6 +162,7 @@ async function startServer() {
   });
 
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
