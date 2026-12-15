@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Sparkles, Copy, Check, Eye, ChevronDown, ChevronUp, Layers, Filter, Cpu } from 'lucide-react';
+import { Sparkles, Copy, Check, Eye, ChevronDown, ChevronUp, Layers, Info } from 'lucide-react';
 import { GeneratedBet, FilterLog, GenerationMetadata } from '../types';
 import { Volante } from './Volante';
 
@@ -12,7 +12,6 @@ interface GeneratorSectionProps {
 
 export const GeneratorSection: React.FC<GeneratorSectionProps> = ({
   bets,
-  filterLog,
   generationMeta
 }) => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -38,106 +37,32 @@ export const GeneratorSection: React.FC<GeneratorSectionProps> = ({
     setTimeout(() => setCopiedAll(false), 2000);
   };
 
-  const isGeminiMode = generationMeta?.source === 'Motor + IA Gemini';
-
   return (
     <div className="space-y-6">
-      {/* Filter Log Transparent Panel */}
-      {filterLog && (
-        <div className="bg-slate-900/90 backdrop-blur-xl border border-slate-800/80 rounded-2xl p-6 shadow-xl">
-          <div className="text-xs font-bold uppercase tracking-wider text-emerald-400 mb-1">
-            Passo 3 — Filtragem Combinatória e Geração
-          </div>
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
-            <h3 className="text-md font-bold text-white flex items-center gap-2">
-              <Filter className="w-5 h-5 text-teal-400" />
-              Pipeline de Descarte e Pontuação ({filterLog.totalGerados.toLocaleString('pt-BR')} combinações avaliadas)
-            </h3>
-            <div className="flex flex-wrap items-center gap-2">
-              {filterLog.baseIntervalo && filterLog.baseIntervalo.total > 0 && (
-                <span className="text-xs px-3 py-1 bg-slate-950 border border-slate-800 rounded-lg text-emerald-400 font-semibold">
-                  Base completa: #{filterLog.baseIntervalo.inicio} ao #{filterLog.baseIntervalo.fim} ({filterLog.baseIntervalo.total} concursos)
-                </span>
-              )}
-              {generationMeta && (
-                <span
-                  className={`text-xs px-3 py-1 rounded-lg font-bold border flex items-center gap-1.5 ${
-                    isGeminiMode
-                      ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300'
-                      : 'bg-slate-950 border-amber-500/40 text-amber-300'
-                  }`}
-                >
-                  {isGeminiMode ? <Sparkles className="w-3.5 h-3.5" /> : <Cpu className="w-3.5 h-3.5" />}
-                  {generationMeta.source}
-                </span>
-              )}
-            </div>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
-            <div className="bg-slate-950 p-3 rounded-xl border border-slate-800">
-              <div className="text-xs text-slate-400">Avaliadas</div>
-              <div className="text-lg font-bold text-white">{filterLog.totalGerados.toLocaleString('pt-BR')}</div>
-            </div>
-            <div className="bg-slate-950 p-3 rounded-xl border border-slate-800">
-              <div className="text-xs text-slate-400">Bloq. Repetição</div>
-              <div className="text-lg font-bold text-amber-400">-{filterLog.descartadosRepeticao.toLocaleString('pt-BR')}</div>
-            </div>
-            <div className="bg-slate-950 p-3 rounded-xl border border-slate-800">
-              <div className="text-xs text-slate-400">Descarte Soma</div>
-              <div className="text-lg font-bold text-rose-400">-{filterLog.descartadosSoma.toLocaleString('pt-BR')}</div>
-            </div>
-            <div className="bg-slate-950 p-3 rounded-xl border border-slate-800">
-              <div className="text-xs text-slate-400">Descarte Par/Ímpar</div>
-              <div className="text-lg font-bold text-rose-400">-{filterLog.descartadosParImpar.toLocaleString('pt-BR')}</div>
-            </div>
-            <div className="bg-slate-950 p-3 rounded-xl border border-slate-800">
-              <div className="text-xs text-slate-400">Descarte Espacial</div>
-              <div className="text-lg font-bold text-rose-400">-{filterLog.descartadosEspacial.toLocaleString('pt-BR')}</div>
-            </div>
-            <div className="bg-slate-950 p-3 rounded-xl border border-slate-800">
-              <div className="text-xs text-teal-400">Pool Pré-Filtrado</div>
-              <div className="text-lg font-bold text-teal-300">
-                {filterLog.poolEnviadoIA ?? 25}{' '}
-                <span className="text-[11px] text-slate-500 font-normal">/ {filterLog.candidatosValidos.toLocaleString('pt-BR')}</span>
-              </div>
-            </div>
-            <div className="bg-emerald-950/40 p-3 rounded-xl border border-emerald-500/50">
-              <div className="text-xs text-emerald-400 font-semibold">Selecionados (Score)</div>
-              <div className="text-lg font-extrabold text-emerald-300">{filterLog.selecionadasFinais}</div>
-            </div>
-          </div>
-        </div>
-      )}
-
       {bets.length === 0 ? (
-        <div className="bg-slate-900/90 backdrop-blur-xl border border-slate-800/80 rounded-2xl p-10 text-center shadow-2xl">
-          <Layers className="w-10 h-10 text-slate-600 mx-auto mb-3" />
-          <h3 className="text-base font-bold text-white mb-1">Passo 3 — Jogos Gerados</h3>
-          <p className="text-sm text-slate-400 max-w-md mx-auto">
-            Após enviar a planilha no Passo 1 e escolher a escala (1 a 4 jogos) no Passo 2, clique em Gerar para visualizar os jogos aqui.
+        <div className="bg-slate-900/90 backdrop-blur-xl border border-slate-800/80 rounded-2xl p-10 text-center shadow-2xl space-y-4">
+          <Layers className="w-10 h-10 text-slate-600 mx-auto" />
+          <div className="space-y-1">
+            <h3 className="text-base font-bold text-white">Passo 3 — Jogos Gerados</h3>
+            <p className="text-sm text-slate-400 max-w-md mx-auto">
+              Após enviar a planilha no Passo 1 e escolher a escala (1 a 4 jogos) no Passo 2, clique em Gerar para visualizar os jogos aqui.
+            </p>
+          </div>
+          <p className="text-xs text-slate-500 max-w-xl mx-auto">
+            Cada sorteio da Mega-Sena é independente (1 em 50.063.860 na aposta simples de 6 dezenas) — sem garantia de acerto.
           </p>
         </div>
       ) : (
         <div className="space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900/90 backdrop-blur-xl border border-slate-800/80 rounded-2xl p-5 shadow-2xl">
             <div>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                  <Sparkles className="w-5 h-5 text-amber-400" />
-                  Jogos Selecionados para a Semana ({bets.length} {bets.length === 1 ? 'jogo' : 'jogos'})
-                </h2>
-                {generationMeta && (
-                  <span
-                    className={`text-[11px] px-2.5 py-0.5 rounded-md font-bold border ${
-                      isGeminiMode
-                        ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300'
-                        : 'bg-slate-950 border-amber-500/40 text-amber-300'
-                    }`}
-                  >
-                    {generationMeta.source}
-                  </span>
-                )}
+              <div className="text-xs font-bold uppercase tracking-wider text-emerald-400 mb-1">
+                Passo 3 — Jogos Selecionados
               </div>
+              <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-amber-400" />
+                Jogos da Semana ({bets.length} {bets.length === 1 ? 'jogo' : 'jogos'})
+              </h2>
               <p className="text-xs text-slate-400 mt-1">
                 Salvos automaticamente para conferência no Concurso <span className="text-emerald-400 font-bold">#{bets[0]?.concursoEsperado}</span>
               </p>
@@ -153,24 +78,11 @@ export const GeneratorSection: React.FC<GeneratorSectionProps> = ({
             </button>
           </div>
 
-          {/* Concise Round Diagnostic (max 3 bullets) */}
           {generationMeta && generationMeta.diagnostics.length > 0 && (
             <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs font-bold uppercase tracking-wider text-teal-400">
-                  Diagnóstico da Rodada ({generationMeta.source})
-                </div>
-                {generationMeta.wasAutoAdjusted && (
-                  <span className="text-[11px] px-2 py-0.5 rounded bg-amber-950/60 border border-amber-500/40 text-amber-300 font-semibold">
-                    Ajuste Automático Aplicado
-                  </span>
-                )}
+              <div className="text-xs font-bold uppercase tracking-wider text-teal-400">
+                Critérios Aplicados nesta Rodada
               </div>
-              {generationMeta.adjustmentNotice && (
-                <div className="text-xs text-amber-300/90 bg-amber-950/30 border border-amber-500/20 rounded-lg px-3 py-1.5">
-                  {generationMeta.adjustmentNotice}
-                </div>
-              )}
               <ul className="space-y-1 text-xs text-slate-300 list-disc list-inside">
                 {generationMeta.diagnostics.slice(0, 3).map((item, idx) => (
                   <li key={idx}>{item}</li>
@@ -178,6 +90,13 @@ export const GeneratorSection: React.FC<GeneratorSectionProps> = ({
               </ul>
             </div>
           )}
+
+          <div className="p-3.5 bg-slate-900/60 border border-slate-800/80 rounded-xl flex items-start gap-2.5 text-xs text-slate-400">
+            <Info className="w-4 h-4 text-teal-400 shrink-0 mt-0.5" />
+            <span>
+              Cada sorteio da Mega-Sena é um evento aleatório independente (<strong className="text-slate-200">1 em 50.063.860</strong> na aposta simples de 6 dezenas). Os filtros e a distribuição acima de 31 apenas organizam critérios, diversidade e orçamento, sem prometer ou aumentar a probabilidade real de acerto.
+            </span>
+          </div>
 
           {/* Simple Copyable Text List */}
           <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 font-mono text-xs text-slate-300 space-y-1.5">

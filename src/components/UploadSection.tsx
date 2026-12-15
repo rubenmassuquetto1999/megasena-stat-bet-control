@@ -14,7 +14,11 @@ import {
   ChevronsRight
 } from 'lucide-react';
 import { Draw } from '../types';
-import { parseDrawsInput, parseXLSXFile, mergeDraws, sanitizeDrawsArray } from '../utils/megasena';
+import {
+  parseDrawsInputWithDiagnostics,
+  parseDrawsFileWithDiagnostics,
+  mergeDraws
+} from '../utils/megasena';
 
 interface UploadSectionProps {
   draws: Draw[];
@@ -87,48 +91,29 @@ export const UploadSection: React.FC<UploadSectionProps> = ({
     setConfirmReset(false);
 
     try {
-      if (file.name.endsWith('.json')) {
-        const text = await file.text();
-        const parsed = JSON.parse(text);
-        const sanitized = sanitizeDrawsArray(parsed);
-        if (sanitized.length > 0) {
-          const { merged, addedCount } = mergeDraws(draws, sanitized);
-          onUpdateDraws(merged, addedCount);
-          setFeedbackMessage({
-            text: `Backup JSON importado com sucesso! ${addedCount} concurso(s) novo(s), total de ${merged.length}.`,
-            type: 'success'
-          });
-        } else {
-          setFeedbackMessage({ text: 'Formato JSON inválido ou sem concursos válidos.', type: 'error' });
-        }
-      } else if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
-        const parsedDraws = await parseXLSXFile(file);
-        if (parsedDraws.length > 0) {
-          const { merged, addedCount } = mergeDraws(draws, parsedDraws);
-          onUpdateDraws(merged, addedCount);
-          setFeedbackMessage({
-            text: `Planilha processada: ${addedCount} concurso(s) novo(s) inserido(s). Base total: ${merged.length} concursos.`,
-            type: 'success'
-          });
-        } else {
-          setFeedbackMessage({ text: 'Nenhum concurso válido encontrado na planilha. Verifique as colunas Concurso e Bola1..Bola6.', type: 'error' });
-        }
+      const result = await parseDrawsFileWithDiagnostics(file);
+      const parsedDraws = result.draws;
+      if (parsedDraws.length > 0) {
+        const { merged, addedCount } = mergeDraws(draws, parsedDraws);
+        onUpdateDraws(merged, addedCount);
+        setFeedbackMessage({
+          text:
+            addedCount > 0
+              ? `Planilha processada: ${addedCount} concurso(s) novo(s) inserido(s). Base total: ${merged.length} concursos.`
+              : `Arquivo processado: nenhum concurso inédito encontrado (base atualizada com ${merged.length} concursos).`,
+          type: 'success'
+        });
       } else {
-        const content = await file.text();
-        const parsedDraws = parseDrawsInput(content);
-        if (parsedDraws.length > 0) {
-          const { merged, addedCount } = mergeDraws(draws, parsedDraws);
-          onUpdateDraws(merged, addedCount);
-          setFeedbackMessage({
-            text: `Arquivo importado: ${addedCount} concurso(s) novo(s) adicionado(s). Base total: ${merged.length}.`,
-            type: 'success'
-          });
-        } else {
-          setFeedbackMessage({ text: 'Nenhum concurso válido encontrado no arquivo.', type: 'error' });
-        }
+        setFeedbackMessage({
+          text:
+            result.diagnosticMessage ||
+            'Nenhum concurso válido encontrado na planilha. Verifique as colunas Concurso e Bola1..Bola6.',
+          type: 'error'
+        });
       }
-    } catch {
-      setFeedbackMessage({ text: 'Erro ao processar arquivo enviado.', type: 'error' });
+    } catch (err) {
+      const msg = err instanceof Error && err.message ? err.message : 'Erro ao processar arquivo enviado.';
+      setFeedbackMessage({ text: msg, type: 'error' });
     } finally {
       setIsLoading(false);
     }
@@ -142,7 +127,8 @@ export const UploadSection: React.FC<UploadSectionProps> = ({
       return;
     }
 
-    const parsedDraws = parseDrawsInput(pasteText);
+    const result = parseDrawsInputWithDiagnostics(pasteText, 'texto colado');
+    const parsedDraws = result.draws;
     if (parsedDraws.length > 0) {
       const { merged, addedCount } = mergeDraws(draws, parsedDraws);
       onUpdateDraws(merged, addedCount);
@@ -152,7 +138,11 @@ export const UploadSection: React.FC<UploadSectionProps> = ({
       });
       setPasteText('');
     } else {
-      setFeedbackMessage({ text: 'Nenhum concurso válido detectado. Formato esperado: Concurso; Data; 6 dezenas.', type: 'error' });
+      const d = result.diagnostics;
+      setFeedbackMessage({
+        text: `Nenhum concurso válido detectado (${d.totalRowsScanned} linha(s) analisada(s), ${d.rejectedConcurso} rejeitada(s) por Concurso inválido, ${d.rejectedBolas} por dezenas inválidas). Cabeçalhos: [${d.headersFound.join(', ') || 'nenhum'}].`,
+        type: 'error'
+      });
     }
   };
 
@@ -211,7 +201,7 @@ export const UploadSection: React.FC<UploadSectionProps> = ({
             <FileSpreadsheet className="w-8 h-8 text-emerald-400 mb-2" />
             <span className="text-sm font-medium text-white">Carregar .XLSX Oficial / CSV / TXT / JSON</span>
             <span className="text-xs text-slate-400 mt-1">Aba MEGA SENA / Concurso / Bola1..Bola6</span>
-            <input type="file" accept=".xlsx,.xls,.csv,.json,.txt" onChange={handleFileUpload} className="hidden" />
+            <input type="file" accept=".xlsx,.xls,.xlsm,.ods,.csv,.txt,.tsv,.htm,.html,.json" onChange={handleFileUpload} className="hidden" />
           </label>
 
           <div className="border border-slate-800 rounded-xl p-6 flex flex-col items-center justify-center text-center bg-slate-950/40 gap-3">

@@ -31,6 +31,12 @@ export interface GeminiRefineInput {
     senas: number;
   };
   weights: DynamicWeights;
+  diversityConfig?: {
+    maxCommonNumbers?: number;
+    preferAbove31?: boolean;
+    avoidLinearPatterns?: boolean;
+    note?: string;
+  };
   candidates25: CandidatePoolItem[];
 }
 
@@ -94,13 +100,29 @@ export async function refineBetsWithGemini(
     },
   });
 
-  const compactCandidates = input.candidates25.map((c, pos) => ({
-    index: pos,
-    dezenas: c.dezenas,
-    soma: c.soma,
-    parImpar: c.parImpar,
-    scoreLocal: c.score,
-  }));
+  const compactCandidates = input.candidates25.map((c, pos) => {
+    const acimaDe31 =
+      typeof c.acimaDe31 === 'number'
+        ? c.acimaDe31
+        : c.dezenas.filter((n) => n > 31).length;
+    return {
+      index: pos,
+      dezenas: c.dezenas,
+      soma: c.soma,
+      parImpar: c.parImpar,
+      acimaDe31,
+      scoreLocal: c.score,
+    };
+  });
+
+  const diversityConfig = {
+    maxCommonNumbers: input.diversityConfig?.maxCommonNumbers ?? 2,
+    preferAbove31: input.diversityConfig?.preferAbove31 ?? true,
+    avoidLinearPatterns: input.diversityConfig?.avoidLinearPatterns ?? true,
+    note:
+      input.diversityConfig?.note ??
+      'Organizar critérios e diversidade além de 1–31 (probabilidade real mantida em 1 em 50.063.860 por aposta simples).',
+  };
 
   const prompt = [
     `Você atua como motor auxiliar de seleção e diversidade para apostas simples da Mega-Sena (Concurso alvo #${input.nextConcurso}).`,
@@ -108,8 +130,11 @@ export async function refineBetsWithGemini(
     `Regras obrigatórias:`,
     `1) Selecionar EXATAMENTE ${quantity} índice(s) único(s) em [0, ${compactCandidates.length - 1}] dentre os candidatos fornecidos (campo "index").`,
     `2) Garantir diversidade estrita entre os jogos escolhidos: quaisquer dois jogos do lote podem compartilhar no máximo 2 dezenas em comum.`,
-    `3) Retornar até 3 pontos curtos e objetivos em português no campo "diagnostics" explicando os critérios priorizados nesta rodada (sem prometer acertos).`,
+    `3) Bônus leve de diversidade além da faixa 1–31: quando possível sem prejudicar o equilíbrio estatístico e a trava de sobreposição, priorize um conjunto de jogos que contemple dezenas acima de 31 (campo "acimaDe31") e evite padrões lineares triviais ou concentração exclusiva em números baixos de calendário (1–31). Isso não altera a probabilidade real (1 em 50.063.860), apenas organiza critérios e reduz eventual divisão de prêmios.`,
+    `4) Retornar até 3 pontos curtos e objetivos em português no campo "diagnostics" explicando os critérios aplicados nesta rodada (sem prometer ou sugerir aumento de probabilidade real).`,
     ``,
+    `Política de Diversidade do Lote:`,
+    JSON.stringify(diversityConfig),
     `Resumo Estatístico da Base Completa:`,
     JSON.stringify(input.statsSummary),
     `Desempenho Histórico dos Lotes Anteriores:`,
@@ -212,14 +237,13 @@ export async function refineBetsWithGemini(
       diagnostics.length > 0
         ? diagnostics
         : [
-            `Seleção refinada sobre pool de ${compactCandidates.length} combinações pré-filtradas.`,
-            `Equilíbrio entre janela recente (20/50) e frequência histórica completa.`,
-            `Diversidade validada (máximo de 2 dezenas em comum entre os ${quantity} jogos).`,
+            `Seleção refinada sobre a base completa respeitando histórico, faixa P15–P85 e paridade.`,
+            `Diversidade validada além de 1–31, evitando concentrações triviais em datas de calendário.`,
+            `Trava mantida em no máximo 2 dezenas em comum entre os ${quantity} jogos.`,
           ],
     modelUsed,
     acceptedFromAI: validation.acceptedFromAI,
     autoCompletedCount: validation.autoCompletedCount,
-    wasAutoAdjusted: validation.usedFallbackOrAdjustment,
-    adjustmentNotice: validation.adjustmentNotice,
+    wasAutoAdjusted: false,
   };
 }

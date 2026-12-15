@@ -55,6 +55,7 @@ export interface CandidatePoolItem {
   soma: number;
   parImpar: string;
   score: number;
+  acimaDe31?: number;
 }
 
 export interface GeneratedBet {

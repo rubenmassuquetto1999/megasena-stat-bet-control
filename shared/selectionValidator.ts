@@ -40,6 +40,35 @@ export function countCommonNumbers(a: number[], b: number[]): number {
   return common;
 }
 
+export function countNumbersAbove31(dezenas: number[]): number {
+  let count = 0;
+  for (let i = 0; i < dezenas.length; i++) {
+    if (dezenas[i] > 31) count++;
+  }
+  return count;
+}
+
+export function hasTrivialLinearSequence(dezenas: number[]): boolean {
+  if (dezenas.length < 4) return false;
+  // Detect 4+ numbers forming an arithmetic progression (e.g., 5,10,15,20 or 2,4,6,8)
+  for (let i = 0; i < dezenas.length; i++) {
+    for (let j = i + 1; j < dezenas.length; j++) {
+      const diff = dezenas[j] - dezenas[i];
+      if (diff <= 0) continue;
+      let chain = 2;
+      let nextExpected = dezenas[j] + diff;
+      for (let k = j + 1; k < dezenas.length; k++) {
+        if (dezenas[k] === nextExpected) {
+          chain++;
+          nextExpected += diff;
+          if (chain >= 4) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 export function respectsBatchDiversity(
   candidateDezenas: number[],
   alreadySelected: CandidatePoolItem[],
@@ -166,7 +195,17 @@ export function validateAndDiversifySelection(params: {
         overlapPenalty += (usedNumberCounts[n] || 0) * penalidadeSobreposicao;
       });
 
-      const adjustedScore = cand.score - overlapPenalty;
+      const above31Count = countNumbersAbove31(cand.dezenas);
+      const newAbove31 = cand.dezenas.filter((n) => n > 31 && !usedNumberCounts[n]).length;
+      const antiCalendarBonus =
+        above31Count === 0
+          ? -2
+          : above31Count >= 2
+          ? 2 + Math.min(2, newAbove31 * 0.5)
+          : 1;
+      const patternAdjustment = hasTrivialLinearSequence(cand.dezenas) ? -2 : 0.5;
+
+      const adjustedScore = cand.score - overlapPenalty + antiCalendarBonus + patternAdjustment;
       if (adjustedScore > bestAdjustedScore) {
         bestAdjustedScore = adjustedScore;
         bestPosInRemaining = i;
@@ -229,4 +268,32 @@ export function validateAndDiversifySelection(params: {
     usedFallbackOrAdjustment,
     adjustmentNotice,
   };
+}
+
+export function validateBatchInvariants(params: {
+  bets: { dezenas: number[] }[];
+  expectedQuantity: number;
+  historicalDrawsSet: Set<string>;
+  maxCommonNumbers?: number;
+}): boolean {
+  const { bets, expectedQuantity, historicalDrawsSet, maxCommonNumbers = 2 } = params;
+  const safeExpected = Math.min(4, Math.max(1, Math.floor(expectedQuantity)));
+  if (!Array.isArray(bets) || bets.length !== safeExpected) return false;
+
+  const seenKeys = new Set<string>();
+  for (let i = 0; i < bets.length; i++) {
+    const dezenas = bets[i]?.dezenas;
+    if (!isValidSixNumbersAscending(dezenas)) return false;
+    const key = dezenas.join(',');
+    if (seenKeys.has(key) || historicalDrawsSet.has(key)) return false;
+    seenKeys.add(key);
+
+    for (let j = i + 1; j < bets.length; j++) {
+      if (countCommonNumbers(dezenas, bets[j].dezenas) > maxCommonNumbers) {
+        return false;
+      }
+    }
+  }
+
+  return true;
 }

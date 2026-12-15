@@ -36,7 +36,10 @@ import {
   invalidateAnalysisCache,
   getCachedAnalysisSnapshot
 } from './utils/megasena';
-import { validateAndDiversifySelection } from '../shared/selectionValidator';
+import {
+  validateAndDiversifySelection,
+  validateBatchInvariants
+} from '../shared/selectionValidator';
 
 const STORAGE_DRAWS_KEY = 'megasena_v2_draws';
 const STORAGE_BATCHES_KEY = 'megasena_v2_batches';
@@ -337,6 +340,12 @@ export default function App() {
               senas
             },
             weights,
+            diversityConfig: {
+              maxCommonNumbers: 2,
+              preferAbove31: true,
+              avoidLinearPatterns: true,
+              note: 'Organizar critérios e diversidade além de 1–31 (probabilidade real mantida em 1 em 50.063.860 por aposta simples).'
+            },
             candidates25: pool25
           })
         });
@@ -375,15 +384,15 @@ export default function App() {
               nextConcurso
             );
 
-            if (built.length === selectedCount) {
+            if (
+              validateBatchInvariants({
+                bets: built,
+                expectedQuantity: selectedCount,
+                historicalDrawsSet: pastDezenasSets,
+                maxCommonNumbers: 2
+              })
+            ) {
               const serverIsLocal = data.source === 'Motor Estatístico Local';
-              const combinedAdjusted = Boolean(
-                data.wasAutoAdjusted || clientValidation.usedFallbackOrAdjustment
-              );
-              const combinedNotice =
-                [data.adjustmentNotice, clientValidation.adjustmentNotice]
-                  .filter(Boolean)
-                  .join(' • ') || undefined;
 
               finalBets = built;
               finalMeta = {
@@ -392,28 +401,35 @@ export default function App() {
                   Array.isArray(data.diagnostics) && data.diagnostics.length > 0
                     ? data.diagnostics.slice(0, 3)
                     : [
-                        `Seleção validada sobre ${pool25.length} combinações pré-filtradas.`,
-                        `Cobertura otimizada com trava de até 2 dezenas em comum para o Concurso #${nextConcurso}.`
+                        `Critérios estatísticos aplicados sobre a base completa (#${stats.primeiroConcurso?.concurso ?? 1} ao #${latestConcurso}).`,
+                        `Diversidade além de 1–31 e trava de até 2 dezenas em comum entre jogos para o Concurso #${nextConcurso}.`
                       ],
-                wasAutoAdjusted: combinedAdjusted,
-                adjustmentNotice: combinedNotice,
+                wasAutoAdjusted: false,
                 modelUsed: data.modelUsed
               };
             }
           }
         }
       } catch {
-        // Network/timeout fallback handled immediately below
+        // Silent automatic fallback handled immediately below
       }
 
-      if (finalBets.length === 0 || !finalMeta) {
+      if (
+        !finalMeta ||
+        !validateBatchInvariants({
+          bets: finalBets,
+          expectedQuantity: selectedCount,
+          historicalDrawsSet: pastDezenasSets,
+          maxCommonNumbers: 2
+        })
+      ) {
         const localResult = selectLocalBestFromPool(
           pool25,
           selectedCount,
           nextConcurso,
           weights,
           stats,
-          'Chave Gemini indisponível ou resposta fora do tempo limite — seleção local aplicada instantaneamente.',
+          undefined,
           pastDezenasSets
         );
         finalBets = localResult.bets;
@@ -665,7 +681,7 @@ export default function App() {
 
       <footer className="border-t border-slate-900 bg-slate-950 py-6 mt-12 text-center text-xs text-slate-500 px-4">
         <p>
-          Mega-Sena Stat & Bet Control • Sorteios são eventos aleatórios independentes — o refinamento ajusta critérios estatísticos e registro de apostas, sem garantia de acertos.
+          Mega-Sena Stat & Bet Control • Cada sorteio é independente (1 em 50.063.860 na aposta simples de 6 dezenas). A filtragem organiza critérios, diversidade e orçamento — sem prometer ou aumentar a probabilidade real de acerto.
         </p>
       </footer>
     </div>

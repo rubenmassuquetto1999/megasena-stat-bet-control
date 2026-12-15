@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { FileSpreadsheet, CheckCircle2, AlertCircle, RefreshCw, ArrowRight, Flame, Clock, Award, Trash2 } from 'lucide-react';
 import { Draw, RefinementSummary } from '../types';
-import { parseXLSXFile, parseDrawsInput, mergeDraws, sanitizeDrawsArray } from '../utils/megasena';
+import { parseDrawsFileWithDiagnostics, mergeDraws } from '../utils/megasena';
 
 interface QuickUploadStepProps {
   draws: Draw[];
@@ -32,17 +32,8 @@ export const QuickUploadStep: React.FC<QuickUploadStepProps> = ({
     setConfirmReset(false);
 
     try {
-      let incoming: Draw[] = [];
-      if (file.name.endsWith('.json')) {
-        const text = await file.text();
-        const parsed = JSON.parse(text);
-        incoming = sanitizeDrawsArray(parsed);
-      } else if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
-        incoming = await parseXLSXFile(file);
-      } else {
-        const text = await file.text();
-        incoming = parseDrawsInput(text);
-      }
+      const result = await parseDrawsFileWithDiagnostics(file);
+      const incoming = result.draws;
 
       if (incoming.length > 0) {
         const { merged, addedCount } = mergeDraws(draws, incoming);
@@ -56,12 +47,15 @@ export const QuickUploadStep: React.FC<QuickUploadStepProps> = ({
         });
       } else {
         setFeedback({
-          text: 'Nenhum concurso válido encontrado. Verifique se o arquivo possui colunas Concurso e Bola1..Bola6.',
+          text:
+            result.diagnosticMessage ||
+            'Nenhum concurso válido encontrado. Verifique se o arquivo possui colunas Concurso e Bola1..Bola6.',
           type: 'error'
         });
       }
-    } catch {
-      setFeedback({ text: 'Erro ao ler o arquivo selecionado.', type: 'error' });
+    } catch (err) {
+      const msg = err instanceof Error && err.message ? err.message : 'Erro ao ler o arquivo selecionado.';
+      setFeedback({ text: msg, type: 'error' });
     } finally {
       setIsLoading(false);
     }
@@ -87,7 +81,7 @@ export const QuickUploadStep: React.FC<QuickUploadStepProps> = ({
           <label className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer shadow-lg shadow-emerald-600/20 transition-all">
             <FileSpreadsheet className="w-4 h-4" />
             {isLoading ? 'Processando...' : 'Enviar Planilha (.xlsx / .csv)'}
-            <input type="file" accept=".xlsx,.xls,.csv,.txt,.json" onChange={handleFile} className="hidden" />
+            <input type="file" accept=".xlsx,.xls,.xlsm,.ods,.csv,.txt,.tsv,.htm,.html,.json" onChange={handleFile} className="hidden" />
           </label>
 
           <button

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Award, CheckCircle2, AlertCircle, Calendar, RefreshCw } from 'lucide-react';
+import { Award, CheckCircle2, AlertCircle, Calendar, RefreshCw, Clock } from 'lucide-react';
 import { WeeklyBatch, Draw } from '../types';
 import { checkBatchAgainstDraws } from '../utils/megasena';
 import { Volante } from './Volante';
@@ -124,6 +124,18 @@ export const CheckingSection: React.FC<CheckingSectionProps> = ({
             <span>{feedback.text}</span>
           </div>
         )}
+
+        <div className="p-3 bg-slate-950/70 border border-slate-800/80 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-400">
+          <div className="flex items-center gap-2">
+            <Clock className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>
+              <strong className="text-slate-200">Prazo legal de resgate:</strong> caso algum bilhete seja premiado, os prêmios prescrevem em <strong className="text-amber-300">90 dias corridos</strong> após a data do sorteio nos canais oficiais da Caixa.
+            </span>
+          </div>
+          <span className="text-[11px] text-slate-500 shrink-0">
+            Sorteios independentes • 1 em 50.063.860 por aposta simples
+          </span>
+        </div>
       </div>
 
       {batches.length === 0 ? (
@@ -150,11 +162,6 @@ export const CheckingSection: React.FC<CheckingSectionProps> = ({
                       }`}>
                         {batch.conferido ? 'Conferido' : 'Aguardando Sorteio'}
                       </span>
-                      {batch.generationSource && (
-                        <span className="text-[11px] px-2.5 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-slate-300 font-medium">
-                          {batch.generationSource}
-                        </span>
-                      )}
                     </div>
                   </div>
 
