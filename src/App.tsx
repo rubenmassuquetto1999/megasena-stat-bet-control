@@ -22,7 +22,8 @@ import {
   FilterLog,
   RefinementSummary,
   DynamicWeights,
-  GenerationMetadata
+  GenerationMetadata,
+  PreferredPlayDay
 } from './types';
 import {
   DEFAULT_WEIGHTS,
@@ -44,6 +45,7 @@ import {
 const STORAGE_DRAWS_KEY = 'megasena_v2_draws';
 const STORAGE_BATCHES_KEY = 'megasena_v2_batches';
 const STORAGE_WEIGHTS_KEY = 'megasena_v2_weights';
+const STORAGE_PLAY_DAY_KEY = 'megasena_v2_preferred_day';
 
 function sortDrawsDescending(list: Draw[]): Draw[] {
   return [...list].sort((a, b) => b.concurso - a.concurso);
@@ -58,6 +60,7 @@ export default function App() {
   const [draws, setDraws] = useState<Draw[]>([]);
   const [weeklyBatches, setWeeklyBatches] = useState<WeeklyBatch[]>([]);
   const [weights, setWeights] = useState<DynamicWeights>({ ...DEFAULT_WEIGHTS });
+  const [preferredPlayDay, setPreferredPlayDay] = useState<PreferredPlayDay>('quinta');
 
   const hasHydratedStorageRef = useRef<boolean>(false);
 
@@ -128,14 +131,29 @@ export default function App() {
       } else {
         setWeights({ ...DEFAULT_WEIGHTS });
       }
+
+      const savedDay = localStorage.getItem(STORAGE_PLAY_DAY_KEY);
+      if (savedDay === 'terca' || savedDay === 'quinta' || savedDay === 'domingo') {
+        setPreferredPlayDay(savedDay);
+      } else {
+        setPreferredPlayDay('quinta');
+      }
     } catch {
       setDraws([]);
       setWeeklyBatches([]);
       setWeights({ ...DEFAULT_WEIGHTS });
+      setPreferredPlayDay('quinta');
     }
 
     hasHydratedStorageRef.current = true;
   }, [authReady, isAuthorized]);
+
+  useEffect(() => {
+    if (!isAuthorized || !hasHydratedStorageRef.current) return;
+    try {
+      localStorage.setItem(STORAGE_PLAY_DAY_KEY, preferredPlayDay);
+    } catch {}
+  }, [preferredPlayDay, isAuthorized]);
 
   useEffect(() => {
     if (!isAuthorized || !hasHydratedStorageRef.current) return;
@@ -327,7 +345,12 @@ export default function App() {
               parImparDominante: stats.parImparDominante,
               parImparRecente20: stats.parImparRecente20,
               topQuentes20,
-              topAtrasos
+              topAtrasos,
+              auditoriaHistorica: {
+                maxSobreposicaoConsecutiva: stats.auditoriaHistorica.maxSobreposicaoConsecutiva,
+                sorteiosCom4MaisAcimaDe31: stats.auditoriaHistorica.sorteiosCom4MaisAcimaDe31,
+                faixaSomaP15P85: stats.auditoriaHistorica.faixaSomaP15P85
+              }
             },
             pastBetsSummary: {
               totalJogosConferidos,
@@ -344,7 +367,9 @@ export default function App() {
               maxCommonNumbers: 2,
               preferAbove31: true,
               avoidLinearPatterns: true,
-              note: 'Organizar critérios e diversidade além de 1–31 (probabilidade real mantida em 1 em 50.063.860 por aposta simples).'
+              antiOverfittingRule:
+                'Não tratar números quentes/atrasados de janelas curtas (20/50) como vantagem causal ou previsão.',
+              note: 'Organizar critérios e diversidade além de 1–31 (Sena: 1 em 50.063.860 | Quina: 1 em 154.518 | Quadra: 1 em 2.332).'
             },
             candidates25: pool25
           })
@@ -476,6 +501,7 @@ export default function App() {
       localStorage.removeItem(STORAGE_DRAWS_KEY);
       localStorage.removeItem(STORAGE_BATCHES_KEY);
       localStorage.removeItem(STORAGE_WEIGHTS_KEY);
+      localStorage.removeItem(STORAGE_PLAY_DAY_KEY);
       localStorage.removeItem('megasena_draws');
       localStorage.removeItem('megasena_batches');
     } catch {}
@@ -642,6 +668,8 @@ export default function App() {
             <BudgetPanel
               selectedCount={selectedCount}
               onSelectCount={setSelectedCount}
+              preferredPlayDay={preferredPlayDay}
+              onSelectPreferredPlayDay={setPreferredPlayDay}
               onGenerate={handleGenerate}
               isGenerating={isGenerating}
               totalConcursos={draws.length}

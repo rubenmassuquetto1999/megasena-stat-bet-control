@@ -13,6 +13,8 @@ import {
   selectLocalBestFromPool,
   computeAntiCalendarDiversityBonus,
   generateFilteredBetsWithLogs,
+  calculateStats,
+  getRecommendedPlayDayInfo,
   parseJsonRows,
   parseJsonRowsWithDiagnostics,
   parseDrawsInput,
@@ -111,6 +113,17 @@ function makePool(): CandidatePoolItem[] {
     parImparDistribuicao: { '3P / 3I': 40, '4P / 2I': 25, '2P / 4I': 25, Outros: 10 },
     ultimoConcurso: null,
     primeiroConcurso: null,
+    auditoriaHistorica: {
+      maxSobreposicaoConsecutiva: 1,
+      sorteiosCom4MaisAcimaDe31: 10,
+      faixaSomaP15P85: { p15: 145, p85: 225 },
+      probabilidadesOficiais: {
+        sena: '1 em 50.063.860',
+        quina: '1 em 154.518',
+        quadra: '1 em 2.332',
+      },
+      avisoViesSelecao: 'Descritivo',
+    },
   };
 
   const emptyAI = validateAndDiversifySelection({
@@ -320,6 +333,17 @@ function makePool(): CandidatePoolItem[] {
     parImparDistribuicao: { '3P / 3I': 1, '4P / 2I': 0, '2P / 4I': 0, Outros: 0 },
     ultimoConcurso: null,
     primeiroConcurso: null,
+    auditoriaHistorica: {
+      maxSobreposicaoConsecutiva: 0,
+      sorteiosCom4MaisAcimaDe31: 0,
+      faixaSomaP15P85: { p15: 130, p85: 220 },
+      probabilidadesOficiais: {
+        sena: '1 em 50.063.860',
+        quina: '1 em 154.518',
+        quadra: '1 em 2.332',
+      },
+      avisoViesSelecao: 'Descritivo',
+    },
   };
 
   for (const qty of [1, 2, 3, 4]) {
@@ -359,6 +383,33 @@ function makePool(): CandidatePoolItem[] {
     }),
     false
   );
+}
+
+// 8. Historical audit metrics and operational play day / Mega da Virada detection
+{
+  const auditDraws = [
+    { concurso: 1, data: '11/03/1996', dezenas: [4, 5, 30, 33, 41, 52] }, // 3 > 31
+    { concurso: 2, data: '18/03/1996', dezenas: [4, 5, 30, 38, 44, 59] }, // overlap 3 with #1, 3 > 31
+    { concurso: 3, data: '25/03/1996', dezenas: [10, 32, 35, 42, 50, 58] }, // overlap 0 with #2, 5 > 31 (4+)
+  ];
+  const stats = calculateStats(auditDraws);
+  assert.equal(stats.auditoriaHistorica.maxSobreposicaoConsecutiva, 3);
+  assert.equal(stats.auditoriaHistorica.sorteiosCom4MaisAcimaDe31, 1);
+  assert.equal(stats.auditoriaHistorica.probabilidadesOficiais.sena, '1 em 50.063.860');
+  assert.equal(stats.auditoriaHistorica.probabilidadesOficiais.quina, '1 em 154.518');
+  assert.equal(stats.auditoriaHistorica.probabilidadesOficiais.quadra, '1 em 2.332');
+  assert.ok(stats.auditoriaHistorica.avisoViesSelecao.includes('50.063.860'));
+
+  const normalDay = getRecommendedPlayDayInfo('domingo', new Date(2026, 9, 15)); // Oct 15
+  assert.equal(normalDay.preferredDayLabel, 'Domingo');
+  assert.equal(normalDay.isMegaDaViradaWindow, false);
+  assert.ok(normalDay.equalOddsDisclaimer.includes('50.063.860'));
+
+  const viradaDay = getRecommendedPlayDayInfo('terca', new Date(2026, 11, 29)); // Dec 29
+  assert.equal(viradaDay.preferredDayLabel, 'Terça-feira');
+  assert.equal(viradaDay.isMegaDaViradaWindow, true);
+  assert.ok(viradaDay.specialWindowTitle?.includes('Mega da Virada'));
+  assert.ok(viradaDay.specialWindowTitle?.includes('1º de janeiro'));
 }
 
 console.log('ALL_SELECTION_VALIDATOR_TESTS_PASSED');

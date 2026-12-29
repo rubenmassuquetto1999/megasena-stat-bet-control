@@ -87,6 +87,20 @@ export interface WeeklyBatch {
   aiDiagnostics?: string[];
 }
 
+export type PreferredPlayDay = 'terca' | 'quinta' | 'domingo';
+
+export interface HistoricalAuditMetrics {
+  maxSobreposicaoConsecutiva: number;
+  sorteiosCom4MaisAcimaDe31: number;
+  faixaSomaP15P85: { p15: number; p85: number };
+  probabilidadesOficiais: {
+    sena: string;
+    quina: string;
+    quadra: string;
+  };
+  avisoViesSelecao: string;
+}
+
 export interface StatsSummary {
   totalConcursos: number;
   mediaSoma: number;
@@ -105,6 +119,7 @@ export interface StatsSummary {
   parImparDistribuicao: Record<string, number>;
   ultimoConcurso: Draw | null;
   primeiroConcurso: Draw | null;
+  auditoriaHistorica: HistoricalAuditMetrics;
 }
 
 export interface RefinementSummary {
@@ -120,6 +135,7 @@ export interface RefinementSummary {
   maisQuentes20: { dezena: number; aparicoes: number }[];
   lotesConferidosAgora: number;
   weights: DynamicWeights;
+  auditoriaHistorica: HistoricalAuditMetrics;
   resumoAcertos: {
     totalJogosConferidos: number;
     sena: number;

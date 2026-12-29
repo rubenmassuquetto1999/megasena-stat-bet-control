@@ -84,6 +84,60 @@ export const StatsSection: React.FC<StatsSectionProps> = ({ draws }) => {
         </div>
       ) : (
         <>
+          {/* Descriptive Historical Audit Metrics (no prediction claim) */}
+          <div className="bg-slate-900/90 backdrop-blur-xl border border-slate-800/80 rounded-2xl p-6 shadow-xl space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <Shield className="w-5 h-5 text-teal-400" />
+                Métricas Descritivas de Auditoria Histórica (#{stats.primeiroConcurso?.concurso} ao #{stats.ultimoConcurso?.concurso})
+              </h3>
+              <span className="text-xs text-slate-400">
+                Referência estritamente descritiva — sem previsão
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5">
+                <div className="text-xs text-slate-400">Sobreposição Máx. Consecutiva</div>
+                <div className="text-lg font-extrabold text-white mt-0.5">
+                  {stats.auditoriaHistorica.maxSobreposicaoConsecutiva} <span className="text-xs font-normal text-slate-400">dezena(s)</span>
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5">Máximo observado entre sorteios seguidos</div>
+              </div>
+
+              <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5">
+                <div className="text-xs text-slate-400">Sorteios com 4+ Dezenas &gt;31</div>
+                <div className="text-lg font-extrabold text-teal-300 mt-0.5">
+                  {stats.auditoriaHistorica.sorteiosCom4MaisAcimaDe31}{' '}
+                  <span className="text-xs font-normal text-slate-400">
+                    ({((stats.auditoriaHistorica.sorteiosCom4MaisAcimaDe31 / stats.totalConcursos) * 100).toFixed(1)}%)
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5">Concentração na metade superior (32–60)</div>
+              </div>
+
+              <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5">
+                <div className="text-xs text-slate-400">Distribuição de Soma (P15–P85)</div>
+                <div className="text-lg font-extrabold text-white mt-0.5">
+                  {stats.auditoriaHistorica.faixaSomaP15P85.p15} – {stats.auditoriaHistorica.faixaSomaP15P85.p85}
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5">Intervalo central histórico (70% dos sorteios)</div>
+              </div>
+
+              <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5">
+                <div className="text-xs text-slate-400">Probabilidades Reais (6 dezenas)</div>
+                <div className="text-xs font-semibold text-slate-200 mt-1 space-y-0.5">
+                  <div>Sena: <span className="text-emerald-400">{stats.auditoriaHistorica.probabilidadesOficiais.sena}</span></div>
+                  <div>Quina: <span className="text-teal-300">{stats.auditoriaHistorica.probabilidadesOficiais.quina}</span> • Quadra: <span className="text-amber-300">{stats.auditoriaHistorica.probabilidadesOficiais.quadra}</span></div>
+                </div>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-400 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+              {stats.auditoriaHistorica.avisoViesSelecao}
+            </p>
+          </div>
+
           {/* Historical Even/Odd Distribution Breakdown */}
           <div className="bg-slate-900/90 backdrop-blur-xl border border-slate-800/80 rounded-2xl p-6 shadow-xl">
             <h3 className="text-base font-bold text-white flex items-center gap-2 mb-4">

@@ -1,9 +1,13 @@
 import React from 'react';
-import { DollarSign, ShieldCheck, Zap, AlertCircle } from 'lucide-react';
+import { DollarSign, ShieldCheck, Zap, AlertCircle, CalendarDays, Sparkles } from 'lucide-react';
+import { PreferredPlayDay } from '../types';
+import { getRecommendedPlayDayInfo } from '../utils/megasena';
 
 interface BudgetPanelProps {
   selectedCount: number;
   onSelectCount: (count: number) => void;
+  preferredPlayDay: PreferredPlayDay;
+  onSelectPreferredPlayDay: (day: PreferredPlayDay) => void;
   onGenerate: () => void;
   isGenerating: boolean;
   totalConcursos: number;
@@ -13,6 +17,8 @@ interface BudgetPanelProps {
 export const BudgetPanel: React.FC<BudgetPanelProps> = ({
   selectedCount,
   onSelectCount,
+  preferredPlayDay,
+  onSelectPreferredPlayDay,
   onGenerate,
   isGenerating,
   totalConcursos,
@@ -25,11 +31,18 @@ export const BudgetPanel: React.FC<BudgetPanelProps> = ({
     { count: 4, weekly: 24, monthly: 96, label: "4 jogos/semana" },
   ];
 
+  const dayOptions: { id: PreferredPlayDay; label: string }[] = [
+    { id: 'terca', label: 'Terça' },
+    { id: 'quinta', label: 'Quinta' },
+    { id: 'domingo', label: 'Domingo' },
+  ];
+
   const currentOpt = options.find(o => o.count === selectedCount) || options[0];
+  const dayInfo = getRecommendedPlayDayInfo(preferredPlayDay);
 
   return (
-    <div className="bg-slate-900/90 backdrop-blur-xl border border-slate-800/80 rounded-2xl p-6 shadow-2xl">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
+    <div className="bg-slate-900/90 backdrop-blur-xl border border-slate-800/80 rounded-2xl p-6 shadow-2xl space-y-5">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="text-xs font-bold uppercase tracking-wider text-emerald-400 mb-1">
             Passo 2 — Escala Semanal e Orçamento
@@ -55,13 +68,13 @@ export const BudgetPanel: React.FC<BudgetPanelProps> = ({
       </div>
 
       {totalConcursos === 0 && (
-        <div className="mb-5 p-4 bg-amber-950/40 border border-amber-500/50 rounded-xl flex items-center gap-3 text-amber-300 text-sm">
+        <div className="p-4 bg-amber-950/40 border border-amber-500/50 rounded-xl flex items-center gap-3 text-amber-300 text-sm">
           <AlertCircle className="w-5 h-5 text-amber-400 shrink-0" />
           <span>Geração bloqueada: carregue a planilha oficial no Passo 1 antes de gerar os jogos.</span>
         </div>
       )}
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {options.map(opt => {
           const isSelected = selectedCount === opt.count;
           return (
@@ -86,6 +99,56 @@ export const BudgetPanel: React.FC<BudgetPanelProps> = ({
             </button>
           );
         })}
+      </div>
+
+      {/* Operational Play Day Indicator */}
+      <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <CalendarDays className="w-4 h-4 text-teal-400 shrink-0 mt-0.5" />
+            <div>
+              <div className="text-xs font-bold text-white flex flex-wrap items-center gap-2">
+                <span>Melhor Dia para Jogar (Critério Operacional):</span>
+                <span className="text-emerald-400">{dayInfo.preferredDayLabel}</span>
+              </div>
+              <p className="text-xs text-slate-400 mt-0.5">{dayInfo.operationalNote}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0" role="group" aria-label="Dia recomendado para o fluxo">
+            {dayOptions.map(day => {
+              const active = preferredPlayDay === day.id;
+              return (
+                <button
+                  key={day.id}
+                  type="button"
+                  onClick={() => onSelectPreferredPlayDay(day.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+                    active
+                      ? 'bg-teal-950/70 border-teal-500/70 text-teal-300'
+                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                  }`}
+                >
+                  {day.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {dayInfo.isMegaDaViradaWindow && dayInfo.specialWindowTitle && (
+          <div className="p-3 rounded-lg bg-amber-950/35 border border-amber-500/40 flex items-start gap-2 text-xs">
+            <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-bold text-amber-300">{dayInfo.specialWindowTitle}</div>
+              <div className="text-amber-200/80 mt-0.5">{dayInfo.specialWindowDetail}</div>
+            </div>
+          </div>
+        )}
+
+        <div className="text-[11px] text-slate-500">
+          {dayInfo.equalOddsDisclaimer}
+        </div>
       </div>
 
       <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-slate-950/80 p-4 rounded-xl border border-slate-800">

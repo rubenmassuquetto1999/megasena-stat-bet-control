@@ -7,7 +7,9 @@ import {
   RefinementSummary,
   DynamicWeights,
   CandidatePoolItem,
-  GenerationMetadata
+  GenerationMetadata,
+  PreferredPlayDay,
+  HistoricalAuditMetrics
 } from '../types';
 import {
   validateAndDiversifySelection,
@@ -968,6 +970,73 @@ export function mergeDraws(existing: Draw[], incoming: Draw[]): { merged: Draw[]
   return { merged, addedCount };
 }
 
+const OFFICIAL_ODDS_SUMMARY = {
+  sena: '1 em 50.063.860',
+  quina: '1 em 154.518',
+  quadra: '1 em 2.332'
+} as const;
+
+const SELECTION_BIAS_DISCLAIMER =
+  'Testes históricos e correções de múltiplos testes (viés de seleção) têm caráter estritamente descritivo e não aumentam a chance real de acerto (Sena: 1 em 50.063.860, Quina: 1 em 154.518, Quadra: 1 em 2.332 na aposta simples).';
+
+function createEmptyAuditMetrics(): HistoricalAuditMetrics {
+  return {
+    maxSobreposicaoConsecutiva: 0,
+    sorteiosCom4MaisAcimaDe31: 0,
+    faixaSomaP15P85: { p15: 0, p85: 0 },
+    probabilidadesOficiais: { ...OFFICIAL_ODDS_SUMMARY },
+    avisoViesSelecao: SELECTION_BIAS_DISCLAIMER
+  };
+}
+
+export interface RecommendedPlayDayInfo {
+  preferredDay: PreferredPlayDay;
+  preferredDayLabel: string;
+  operationalNote: string;
+  isMegaDaViradaWindow: boolean;
+  specialWindowTitle?: string;
+  specialWindowDetail?: string;
+  equalOddsDisclaimer: string;
+}
+
+const PLAY_DAY_LABELS: Record<PreferredPlayDay, string> = {
+  terca: 'Terça-feira',
+  quinta: 'Quinta-feira',
+  domingo: 'Domingo'
+};
+
+export function getRecommendedPlayDayInfo(
+  preferredDay: PreferredPlayDay,
+  referenceDate: Date = new Date()
+): RecommendedPlayDayInfo {
+  const month = referenceDate.getMonth(); // 0-indexed (11 = December)
+  const day = referenceDate.getDate();
+  const isMegaDaViradaWindow = month === 11 && day >= 15;
+  const preferredDayLabel = PLAY_DAY_LABELS[preferredDay] || 'Quinta-feira';
+
+  const operationalNote =
+    preferredDay === 'domingo'
+      ? 'Fluxo configurado para domingo: ideal para revisar a base semanal com calma antes dos concursos da semana.'
+      : preferredDay === 'terca'
+      ? 'Fluxo configurado para terça-feira: alinhado ao fechamento de início de semana para manter disciplina de orçamento.'
+      : 'Fluxo configurado para quinta-feira: bom ponto de controle no meio da semana para atualizar a planilha e registrar o lote.';
+
+  return {
+    preferredDay,
+    preferredDayLabel,
+    operationalNote,
+    isMegaDaViradaWindow,
+    specialWindowTitle: isMegaDaViradaWindow
+      ? 'Janela Especial: Mega da Virada (sorteio em 1º de janeiro)'
+      : undefined,
+    specialWindowDetail: isMegaDaViradaWindow
+      ? 'Últimas semanas de dezembro detectadas: o concurso especial da Mega da Virada ocorre em 1º de janeiro. Antecipe a conferência do seu orçamento semanal antes do encerramento das apostas.'
+      : undefined,
+    equalOddsDisclaimer:
+      'A probabilidade matemática do sorteio é rigorosamente idêntica em qualquer dia da semana (1 em 50.063.860 na aposta simples).'
+  };
+}
+
 export function getCachedAnalysisSnapshot(draws: Draw[]): {
   stats: StatsSummary;
   pastDezenasSets: Set<string>;
@@ -999,7 +1068,8 @@ export function getCachedAnalysisSnapshot(draws: Draw[]): {
       parImparRecente20: '--',
       parImparDistribuicao: { '3P / 3I': 0, '4P / 2I': 0, '2P / 4I': 0, Outros: 0 },
       ultimoConcurso: null,
-      primeiroConcurso: null
+      primeiroConcurso: null,
+      auditoriaHistorica: createEmptyAuditMetrics()
     };
     const emptySet = new Set<string>();
     cachedSnapshot = { fingerprint, stats: emptyStats, pastDezenasSets: emptySet };
@@ -1030,8 +1100,21 @@ export function getCachedAnalysisSnapshot(draws: Draw[]): {
   const start20 = Math.max(0, totalConcursos - 20);
   const start50 = Math.max(0, totalConcursos - 50);
 
+  let maxSobreposicaoConsecutiva = 0;
+  let sorteiosCom4MaisAcimaDe31 = 0;
+
   sortedAsc.forEach((draw, index) => {
     pastDezenasSets.add(draw.dezenas.join(','));
+    if (index > 0) {
+      const overlap = countCommonNumbers(sortedAsc[index - 1].dezenas, draw.dezenas);
+      if (overlap > maxSobreposicaoConsecutiva) {
+        maxSobreposicaoConsecutiva = overlap;
+      }
+    }
+    if (countNumbersAbove31(draw.dezenas) >= 4) {
+      sorteiosCom4MaisAcimaDe31++;
+    }
+
     let soma = 0;
     let pares = 0;
     const isRecent20 = index >= start20;
@@ -1105,6 +1188,14 @@ export function getCachedAnalysisSnapshot(draws: Draw[]): {
     return best;
   };
 
+  const auditoriaHistorica: HistoricalAuditMetrics = {
+    maxSobreposicaoConsecutiva,
+    sorteiosCom4MaisAcimaDe31,
+    faixaSomaP15P85: { p15: p15Soma, p85: p85Soma },
+    probabilidadesOficiais: { ...OFFICIAL_ODDS_SUMMARY },
+    avisoViesSelecao: SELECTION_BIAS_DISCLAIMER
+  };
+
   const stats: StatsSummary = {
     totalConcursos,
     mediaSoma,
@@ -1122,7 +1213,8 @@ export function getCachedAnalysisSnapshot(draws: Draw[]): {
     parImparRecente20: getDominant(parImparCounts20),
     parImparDistribuicao: parImparCounts,
     ultimoConcurso: sortedAsc[sortedAsc.length - 1],
-    primeiroConcurso: sortedAsc[0]
+    primeiroConcurso: sortedAsc[0],
+    auditoriaHistorica
   };
 
   cachedSnapshot = { fingerprint, stats, pastDezenasSets };
@@ -1695,6 +1787,7 @@ export function buildRefinementSummary(
     maisQuentes20,
     lotesConferidosAgora,
     weights,
+    auditoriaHistorica: stats.auditoriaHistorica,
     resumoAcertos: {
       totalJogosConferidos,
       sena,

@@ -22,6 +22,11 @@ export interface GeminiRefineInput {
     parImparRecente20: string;
     topQuentes20: { dezena: number; aparicoes: number }[];
     topAtrasos: { dezena: number; atraso: number }[];
+    auditoriaHistorica?: {
+      maxSobreposicaoConsecutiva: number;
+      sorteiosCom4MaisAcimaDe31: number;
+      faixaSomaP15P85: { p15: number; p85: number };
+    };
   };
   pastBetsSummary: {
     totalJogosConferidos: number;
@@ -35,6 +40,7 @@ export interface GeminiRefineInput {
     maxCommonNumbers?: number;
     preferAbove31?: boolean;
     avoidLinearPatterns?: boolean;
+    antiOverfittingRule?: string;
     note?: string;
   };
   candidates25: CandidatePoolItem[];
@@ -119,9 +125,12 @@ export async function refineBetsWithGemini(
     maxCommonNumbers: input.diversityConfig?.maxCommonNumbers ?? 2,
     preferAbove31: input.diversityConfig?.preferAbove31 ?? true,
     avoidLinearPatterns: input.diversityConfig?.avoidLinearPatterns ?? true,
+    antiOverfittingRule:
+      input.diversityConfig?.antiOverfittingRule ??
+      'Proibido tratar números quentes ou atrasados de janelas curtas (20/50) como vantagem causal ou previsão.',
     note:
       input.diversityConfig?.note ??
-      'Organizar critérios e diversidade além de 1–31 (probabilidade real mantida em 1 em 50.063.860 por aposta simples).',
+      'Organizar critérios e diversidade além de 1–31 (Sena: 1 em 50.063.860 | Quina: 1 em 154.518 | Quadra: 1 em 2.332).',
   };
 
   const prompt = [
@@ -131,11 +140,12 @@ export async function refineBetsWithGemini(
     `1) Selecionar EXATAMENTE ${quantity} índice(s) único(s) em [0, ${compactCandidates.length - 1}] dentre os candidatos fornecidos (campo "index").`,
     `2) Garantir diversidade estrita entre os jogos escolhidos: quaisquer dois jogos do lote podem compartilhar no máximo 2 dezenas em comum.`,
     `3) Bônus leve de diversidade além da faixa 1–31: quando possível sem prejudicar o equilíbrio estatístico e a trava de sobreposição, priorize um conjunto de jogos que contemple dezenas acima de 31 (campo "acimaDe31") e evite padrões lineares triviais ou concentração exclusiva em números baixos de calendário (1–31). Isso não altera a probabilidade real (1 em 50.063.860), apenas organiza critérios e reduz eventual divisão de prêmios.`,
-    `4) Retornar até 3 pontos curtos e objetivos em português no campo "diagnostics" explicando os critérios aplicados nesta rodada (sem prometer ou sugerir aumento de probabilidade real).`,
+    `4) Alerta anti-overfitting obrigatório: NÃO trate "números quentes" ou "números atrasados" de janelas curtas (20 ou 50 concursos) como vantagem causal ou previsão de sorteio; use métricas históricas apenas para organização descritiva (viés de seleção não altera 1 em 50.063.860 na Sena, 1 em 154.518 na Quina e 1 em 2.332 na Quadra).`,
+    `5) Retornar até 3 pontos curtos e objetivos em português no campo "diagnostics" explicando os critérios aplicados nesta rodada (sem prometer ou sugerir aumento de probabilidade real).`,
     ``,
-    `Política de Diversidade do Lote:`,
+    `Política de Diversidade e Anti-Overfitting:`,
     JSON.stringify(diversityConfig),
-    `Resumo Estatístico da Base Completa:`,
+    `Resumo Estatístico e Auditoria da Base Completa:`,
     JSON.stringify(input.statsSummary),
     `Desempenho Histórico dos Lotes Anteriores:`,
     JSON.stringify(input.pastBetsSummary),
